@@ -21,6 +21,7 @@ export const HERO_DICT = {
   119: { name: "大乔", type: "吴国", avatar: "/team/daqiao.png" },
   120: { name: "张角", type: "群雄", avatar: "/team/zhangjiao.png" },
   121: { name: "鲁肃", type: "吴国", avatar: "/team/lusu.png" },
+  122: { name: "张辽", type: "吴国", avatar: "/team/zhangliao.png" },
   201: { name: "徐晃", type: "魏国", avatar: "/team/xuhuang.png" },
   202: { name: "荀彧", type: "魏国", avatar: "/team/xunyu.png" },
   203: { name: "典韦", type: "魏国", avatar: "/team/xiaodianwei.png" },
@@ -191,6 +192,8 @@ const FishMap = {
   1218: { name: "龙鱼·龙胆" },
   1219: { name: "龙鱼·国色" },
   1220: { name: "龙鱼·天公" },
+  1221: { name: "龙鱼·远见" },
+  1222: { name: "龙鱼·奇袭" },
 
   1301: { name: "月尾" },
   1302: { name: "焰神" },
@@ -244,6 +247,9 @@ const FishMap = {
   1119: { name: "公琴心" },
   1120: { name: "母琴心" },
   1121: { name: "回响" },
+  1122: { name: "惊雷" },
+  1123: { name: "月华" },
+  1124: { name: "破阵" },
 };
 
 export { color, FishMap, PearlMap };

@@ -6,6 +6,8 @@ export const TeamPlugin = ({ onSome }: EVM) => {
     [
       "team_getteaminfo",
       "team_getteaminforesp",
+      "presetteam_getinfo",
+      "presetteam_getinforesp",
       "role_gettargetteam",
       "role_gettargetteamresp",
     ],

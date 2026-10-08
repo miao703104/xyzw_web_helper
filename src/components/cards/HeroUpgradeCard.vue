@@ -78,15 +78,16 @@ import MyCard from "../Common/MyCard.vue";
 const tokenStore = useTokenStore();
 const message = useMessage();
 
-const HeroOptions = computed(() => [
-  ...Object.values(tokenStore.gameData.roleInfo.role.heroes).map((item) => {
+const HeroOptions = computed(() => {
+  const heroes = tokenStore.gameData?.roleInfo?.role?.heroes || {};
+  return Object.values(heroes).map((item) => {
     return {
-      label: `${HERO_DICT[item.heroId].name}(${item.level}/6000)`,
+      label: `${HERO_DICT[item.heroId]?.name ?? `武将${item.heroId}`}(${item.level}/6000)`,
       value: item.heroId,
       disabled: isSameGameValue(item.level, 6000),
     };
-  }),
-]);
+  });
+});
 
 const HeroValue = ref(null);
 const HeroItem = ref(null);

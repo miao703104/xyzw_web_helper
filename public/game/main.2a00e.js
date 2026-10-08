@@ -335,14 +335,14 @@ window.loadJscAndDecode = async function (url, callback) {
   const jsCodeData = xxtea.decrypt(uint8Data, xxtea.toBytes('0Aed5E79bbEa69f8'))
   const decoder = new TextDecoder();
   let jsCode = decoder.decode(jsCodeData)
-  
+
   // 删除 launcher 中禁用 loadAny 的代码
   jsCode = jsCode.replace(/cc\.assetManager\.loadAny=function\(\)\{\},?/g, '');
   // 删除 game 中禁用 loadBundle 的代码 (isH5 判断)
   jsCode = jsCode.replace(/[a-zA-Z]\.PlatformManager\.instance\.isH5&&\(cc\.assetManager\.loadBundle=function\(\)\{\}\),?/g, '');
   console.log('[loadDecodeJSC] 已删除H5禁用代码');
-  
-  callback(jsCode)
+
+  callback(jsCode, url)
 }
 
 window.parseRemoteBundleVers = function (settingsObj) {
@@ -467,47 +467,129 @@ window.installRemoteAssetLoader = function () {
       })
   }
 
-  function downloadScript(url, options, onComplete) {
-    const finalUrl = toRemoteUrl(url)
-    if (loadedScripts[finalUrl]) {
-      onComplete && onComplete(null)
-      return
-    }
-    if (encryptedBundleRE.test(finalUrl) && finalUrl.endsWith('.jsc')) {
-      window
-        .loadJscAndDecode(finalUrl, function (code) {
-          try {
-            executeScript(code, finalUrl)
+    function downloadScript(url, options, onComplete) {
+        const finalUrl = toRemoteUrl(url)
+        if (loadedScripts[finalUrl]) {
+            onComplete && onComplete(null)
+            return
+        }
+        if (encryptedBundleRE.test(finalUrl) && finalUrl.endsWith('.jsc')) {
+            window
+                .loadJscAndDecode(finalUrl, function (code, srcUrl) {
+                    try {
+                        // 诊断 + 修复：检查解密后的代码是否包含剪贴板相关调用
+                        if (code.indexOf('setClipboard') !== -1 || code.indexOf('getClipboard') !== -1) {
+                            console.log('[JSC-SCAN] 发现剪贴板相关代码:', srcUrl);
+                            // 提取所有包含 setClipboard / getClipboard 的代码片段（诊断用）
+                            var segments = code.split(';');
+                            for (var li = 0; li < segments.length; li++) {
+                                if (segments[li].indexOf('setClipboard') !== -1 || segments[li].indexOf('getClipboard') !== -1) {
+                                    console.log('[JSC-SCAN] 片段:', segments[li].trim().substring(0, 300));
+                                }
+                            }
+
+                            // === 核心修复 ===
+                            // 注入全局剪贴板辅助函数 - 支持从对象中提取 text 字段
+                            var clipShim = 'if(!window.__ccClipW){' +
+                                'window.__ccClipW=function(t){' +
+                                'try{' +
+                                '  console.log("[CLIPBOARD] 写入数据:", t, "类型:", typeof t);' +
+                                '  var text;' +
+                                '  if (typeof t === "string") {' +
+                                '    text = t;' +
+                                '  } else if (t && typeof t === "object" && t.text !== undefined) {' +
+                                '    text = String(t.text);' +
+                                '    console.log("[CLIPBOARD] 提取 text 字段:", text);' +
+                                '  } else if (t && typeof t === "object") {' +
+                                '    text = JSON.stringify(t);' +
+                                '  } else {' +
+                                '    text = String(t);' +
+                                '  }' +
+                                '  console.log("[CLIPBOARD] 最终复制文本:", text);' +
+                                '  if(navigator.clipboard&&navigator.clipboard.writeText){' +
+                                '    return navigator.clipboard.writeText(text);' +
+                                '  }' +
+                                '  var a=document.createElement("textarea");' +
+                                '  a.value=text;' +
+                                '  a.style.cssText="position:fixed;opacity:0;pointer-events:none";' +
+                                '  document.body.appendChild(a);' +
+                                '  a.select();' +
+                                '  var success = document.execCommand("copy");' +
+                                '  document.body.removeChild(a);' +
+                                '  console.log("[CLIPBOARD] execCommand 结果:", success);' +
+                                '  return success ? Promise.resolve() : Promise.reject("copy failed");' +
+                                '}catch(e){ console.error("[CLIPBOARD] 写入失败:", e); return Promise.reject(e); }};' +
+                                'window.__ccClipR=function(){' +
+                                'try{' +
+                                '  console.log("[CLIPBOARD] 开始读取剪贴板");' +
+                                '  if(navigator.clipboard&&navigator.clipboard.readText){' +
+                                '    return navigator.clipboard.readText().then(function(t){' +
+                                '      console.log("[CLIPBOARD] 读取到数据:", t);' +
+                                '      return t;' +
+                                '    }).catch(function(e){' +
+                                '      console.error("[CLIPBOARD] 读取失败:", e);' +
+                                '      return "";' +
+                                '    });' +
+                                '  }' +
+                                '  console.log("[CLIPBOARD] navigator.clipboard 不可用，返回空字符串");' +
+                                '  return Promise.resolve("")' +
+                                '}catch(e){ console.error("[CLIPBOARD] 读取异常:", e); return Promise.resolve("")}}};';
+                            code = clipShim + code;
+
+                            // === 增强替换：处理所有剪贴板调用 ===
+                            var before = code.length;
+
+                            // 1. 替换 xxx.setClipboardData(yyy) → xxx.setClipboardData = function(data){ window.__ccClipW(data); }
+                            //    注意：这样会覆盖原有的 setClipboardData 方法，避免内部调用 i.setClipboard
+                            code = code.replace(
+                                /([a-zA-Z0-9_$]+)\.setClipboardData\s*=\s*function\s*\(([^)]*)\)\s*\{/g,
+                                '$1.setClipboardData = function($2){ window.__ccClipW($2); '
+                            );
+
+                            // 2. 替换 xxx.setClipboard(yyy) → window.__ccClipW(yyy)
+                            code = code.replace(/([a-zA-Z0-9_$]+)\.setClipboard\s*\(/g, 'window.__ccClipW(');
+
+                            // 3. 替换 xxx.getClipboardData(yyy) → window.__ccClipR(yyy)
+                            code = code.replace(/([a-zA-Z0-9_$]+)\.getClipboardData\s*\(/g, 'window.__ccClipR(');
+
+                            // 4. 替换 xxx.getClipboard(yyy) → window.__ccClipR(yyy)
+                            code = code.replace(/([a-zA-Z0-9_$]+)\.getClipboard\s*\(/g, 'window.__ccClipR(');
+
+                            if (code.length !== before) {
+                                console.log('[JSC-FIX] 已替换剪贴板调用, 代码长度变化:', code.length - before, srcUrl);
+                            }
+                        }
+                        executeScript(code, finalUrl)
+                        loadedScripts[finalUrl] = true
+                        onComplete && onComplete(null)
+                    } catch (err) {
+                        onComplete && onComplete(err)
+                    }
+                })
+                .catch(function (err) {
+                    onComplete && onComplete(err)
+                })
+            return
+        }
+
+        if (originalScriptDownloader) {
+            return originalScriptDownloader(finalUrl, options, onComplete)
+        }
+
+        const script = document.createElement('script')
+        script.async = options && options.async
+        script.src = finalUrl
+        script.onload = function () {
+            script.parentNode && script.parentNode.removeChild(script)
             loadedScripts[finalUrl] = true
             onComplete && onComplete(null)
-          } catch (err) {
-            onComplete && onComplete(err)
-          }
-        })
-        .catch(function (err) {
-          onComplete && onComplete(err)
-        })
-      return
+        }
+        script.onerror = function () {
+            script.parentNode && script.parentNode.removeChild(script)
+            onComplete && onComplete(new Error('load script failed: ' + finalUrl))
+        }
+        document.body.appendChild(script)
     }
-
-    if (originalScriptDownloader) {
-      return originalScriptDownloader(finalUrl, options, onComplete)
-    }
-
-    const script = document.createElement('script')
-    script.async = options && options.async
-    script.src = finalUrl
-    script.onload = function () {
-      script.parentNode && script.parentNode.removeChild(script)
-      loadedScripts[finalUrl] = true
-      onComplete && onComplete(null)
-    }
-    script.onerror = function () {
-      script.parentNode && script.parentNode.removeChild(script)
-      onComplete && onComplete(new Error('load script failed: ' + finalUrl))
-    }
-    document.body.appendChild(script)
-  }
 
   function downloadBundle(url, options, onComplete) {
     const bundleName = cc.path.basename(url)

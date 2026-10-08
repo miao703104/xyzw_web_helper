@@ -148,7 +148,7 @@ export function registerDefaultCommands(reg) {
     .registerHeartbeat()
     // 角色/系统
     .register("role_getroleinfo", {
-      clientVersion: "2.21.2-fa918e1997301834-wx",
+      clientVersion: "2.48.2-cbe6e57c59db01c2-wx",
       inviteUid: 0,
       platform: "hortor",
       platformExt: "mix",
@@ -1232,6 +1232,12 @@ export class XyzwWebSocketClient {
         "hero_gointobattle",
         "hero_gobackbattle",
         "lordweapon_changedefaultweapon",
+        // 升级/进阶/鱼灵装卸服务端只回通用同步包（body 为 { role: {...} }），
+        // 不登记到这里的话，这些命令只能等到超时，看着就是「命令没生效」
+        "hero_heroupgradelevel",
+        "hero_heroupgradeorder",
+        "artifact_load",
+        "artifact_unload",
       ],
       syncrewardresp: [
         "activity_commonbuygoods",

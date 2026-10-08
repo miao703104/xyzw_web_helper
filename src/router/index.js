@@ -1,4 +1,8 @@
-import { createRouter, createWebHistory } from "vue-router";
+import {
+  createRouter,
+  createWebHistory,
+  createWebHashHistory,
+} from "vue-router";
 import * as autoRoutes from "vue-router/auto-routes";
 import { useTokenStore } from "@/stores/tokenStore";
 import { isNowInLegionWarTime } from "@/utils/clubBattleUtils";
@@ -168,8 +172,14 @@ const my_routes = [
   },
 ];
 
+// 直接双击 dist/index.html 时以 file:// 加载，history 模式下路由无法工作，
+// 需自动切换到 hash 模式。
+// Electron 打包后的 exe 使用内置本地服务（http://127.0.0.1:<port>），仍可使用 history 模式。
+const isFileProtocol =
+  typeof window !== "undefined" && window.location.protocol === "file:";
+
 const router = createRouter({
-  history: createWebHistory(),
+  history: isFileProtocol ? createWebHashHistory() : createWebHistory(),
   routes: my_routes,
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) {

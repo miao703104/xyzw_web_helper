@@ -367,7 +367,7 @@
                   striped
                   :row-key="(row) => row.roleId"
                   flex-height
-                  :scroll-x="650"
+                  :scroll-x="746"
                   style="height: 600px"
                 />
               </div>
@@ -479,6 +479,36 @@
               >四圣:
               <span class="green-text">{{ playerInfo.holyBeast }}</span></span
             >
+          </div>
+          <div class="detail-row">
+            <span
+              >宠物:
+              <template v-if="playerInfo.pet">
+                <img
+                  v-if="playerInfo.pet.icon"
+                  :src="playerInfo.pet.icon"
+                  :alt="playerInfo.pet.name"
+                  style="
+                    width: 20px;
+                    height: 20px;
+                    object-fit: contain;
+                    vertical-align: middle;
+                    margin: 0 4px;
+                  "
+                />
+                <span
+                  class="highlight"
+                  :style="{ color: playerInfo.pet.color }"
+                  >{{ playerInfo.pet.name }}</span
+                >
+                <span style="margin-left: 6px; color: #999"
+                  >（{{ playerInfo.pet.quality }} · Lv.{{
+                    playerInfo.pet.level
+                  }}）</span
+                >
+              </template>
+              <span v-else style="color: #999">未展示</span>
+            </span>
           </div>
         </div>
       </div>
@@ -737,6 +767,7 @@ import {
 import { computed, h, nextTick, onErrorCaptured, ref, watch } from "vue";
 import { useTokenStore } from "@/stores/tokenStore";
 import { isSameGameValue } from "@/utils/gameValue.js";
+import { getShowPet } from "@/utils/PetList";
 import {
   getLineupType,
   HERO_DICT,
@@ -956,6 +987,8 @@ const fetchAllMembersLineup = async () => {
             }
 
             const lineupType = getLineupType(heroList);
+            // 宠物：rank_getroleinfo 的 showPet / roleInfo.pet 两处取其一（含图标/品质/等级）
+            const showPet = getShowPet(roleRes);
 
             if (
               tokenStore.gameData?.legionInfo?.info?.members &&
@@ -963,6 +996,10 @@ const fetchAllMembersLineup = async () => {
             ) {
               tokenStore.gameData.legionInfo.info.members[roleId].lineupType =
                 lineupType;
+              if (showPet) {
+                tokenStore.gameData.legionInfo.info.members[roleId].pet =
+                  showPet;
+              }
             }
           }
         } catch (e) {
@@ -1152,6 +1189,9 @@ const fetchTargetInfo = async (roleId) => {
     // 计算阵容类型
     const lineupType = getLineupType(heroAndholdAndRed.heroList);
 
+    // 成员弹窗也展示宠物（与批量获取同源，取自 rank_getroleinfo 响应）
+    const pet = getShowPet(result);
+
     // 更新本地成员列表中的阵容信息（如果存在）
     if (
       tokenStore.gameData?.legionInfo?.info?.members &&
@@ -1159,6 +1199,9 @@ const fetchTargetInfo = async (roleId) => {
     ) {
       tokenStore.gameData.legionInfo.info.members[roleId].lineupType =
         lineupType;
+      if (pet) {
+        tokenStore.gameData.legionInfo.info.members[roleId].pet = pet;
+      }
     }
 
     const playerData = {
@@ -1182,6 +1225,7 @@ const fetchTargetInfo = async (roleId) => {
       heroList: heroAndholdAndRed.heroList,
       legacy: result.roleInfo.legacy?.color || 0,
       lineupType,
+      pet,
     };
 
     playerInfo.value = playerData;
@@ -1308,6 +1352,58 @@ const memberColumns = computed(() => {
           { style: { color: "#ff4d4f" } },
           redQuenchlabel(row.custom?.red_quench_cnt || 0),
         ),
+    },
+    {
+      title: "宠物",
+      key: "pet",
+      width: 96,
+      align: "center",
+      render: (row) => {
+        const pet = row.pet;
+        if (!pet) return h("span", { style: { color: "#999" } }, "—");
+        const children = [];
+        if (pet.icon) {
+          children.push(
+            h("img", {
+              src: pet.icon,
+              alt: pet.name,
+              title: `${pet.name}（${pet.quality}）`,
+              style: {
+                width: "22px",
+                height: "22px",
+                objectFit: "contain",
+                flexShrink: "0",
+              },
+            }),
+          );
+        }
+        children.push(
+          h(
+            "span",
+            {
+              style: {
+                fontSize: "12px",
+                fontWeight: "600",
+                color: pet.color,
+                whiteSpace: "nowrap",
+              },
+            },
+            pet.name,
+          ),
+        );
+        return h(
+          "div",
+          {
+            style: {
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "4px",
+            },
+          },
+          children,
+        );
+      },
     },
     {
       title: "阵容",

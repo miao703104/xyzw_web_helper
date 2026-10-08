@@ -126,7 +126,12 @@ export default defineConfig(async () => {
     },
   ].filter(Boolean);
 
+  // 产物 base 保持根路径 '/'，同时兼容：
+  //   - Web / Cloudflare Pages 部署（本来就需要 '/'）
+  //   - Electron 内置本地服务 http://127.0.0.1:<port>（同样以根为基准）
+  // 避免使用 './' 造成 history 模式深层路由刷新时资源 404。
   return {
+    base: "/",
     plugins,
     resolve: {
       alias: {
