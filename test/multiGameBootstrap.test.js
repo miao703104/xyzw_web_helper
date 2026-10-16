@@ -3,172 +3,126 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 
-const multiGameHtml = await readFile(
-  new URL("../public/game/multi-game.html", import.meta.url),
+const bootstrapScript = await readFile(
+  new URL("../public/game/local-bootstrap.js", import.meta.url),
   "utf8",
-).catch(() => "");
-const bootstrapScript = [
-  ...multiGameHtml.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g),
-]
-  .map((match) => match[1])
-  .find((script) => script.includes("loadMultiGameRuntime"));
-const expectedRuntimeFiles = [
-  "patch.decrypted_readable.js",
-  "src/settings.da7ef.js",
-  "game-defines.a175e.js",
-  "main.2a00e.js",
-  "cocos2d-js-min.a5841.js",
-  "xh.js",
-  "sh1.js",
-  "diagnose_require.js",
-];
+);
 
-function executeBootstrap(boot) {
-  const messages = [];
-  const loadedScripts = [];
-  const splash = { style: {}, textContent: "" };
-  const binToolClasses = new Set();
-  const binTool = {
-    classList: {
-      add(...names) {
-        names.forEach((name) => binToolClasses.add(name));
-      },
-      contains(name) {
-        return binToolClasses.has(name);
-      },
-    },
-  };
-  const minimizeBtn = {
-    clickCount: 0,
-    click() {
-      this.clickCount += 1;
-      binToolClasses.add("minimized");
-    },
-  };
-  const document = {
-    head: {
-      appendChild(script) {
-        loadedScripts.push(script.src);
-        queueMicrotask(() => script.onload());
-      },
-    },
-    createElement() {
-      return {};
-    },
-    getElementById(id) {
-      if (id === "splash") return splash;
-      if (id === "binTool") return binTool;
-      if (id === "minimizeBtn") return minimizeBtn;
-      return null;
-    },
-  };
-  const window = {
-    __MULTI_GAME_BRIDGE_READY__: {
-      scope: "mg-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    },
-    boot() {
-      return boot([...loadedScripts], { binTool });
-    },
-    document,
-    location: { origin: "https://helper.example" },
-    parent: {
-      postMessage(payload, origin) {
-        messages.push({ payload, origin });
-      },
-    },
-  };
-  window.window = window;
+const HEX = "706c010203"; // lx 头 + 数据
+const EXPECTED_BASE64 = Buffer.from(HEX, "hex").toString("base64");
 
-  vm.runInNewContext(bootstrapScript, {
-    document,
-    Error,
-    Promise,
-    queueMicrotask,
-    window,
-  });
-  return { binTool, loadedScripts, messages, minimizeBtn, splash, window };
+function makeStorage(backing) {
+  return {
+    getItem: (key) =>
+      Object.prototype.hasOwnProperty.call(backing, key) ? backing[key] : null,
+    setItem: (key, value) => {
+      backing[key] = String(value);
+    },
+    removeItem: (key) => {
+      delete backing[key];
+    },
+  };
 }
 
-const flushBootstrap = () => new Promise((resolve) => setImmediate(resolve));
-
-test("multi-game bootstrap gates every game runtime behind the storage bridge", () => {
-  assert.match(multiGameHtml, /src="multi-game-storage-bridge\.js"/);
-  assert.match(
-    multiGameHtml,
-    /if \(!window\.__MULTI_GAME_BRIDGE_READY__\) return;/,
-  );
-
-  const staticScriptSources = [
-    ...multiGameHtml.matchAll(/<script\s+src="([^"]+)"/g),
-  ].map((match) => match[1]);
-  assert.deepEqual(staticScriptSources, ["multi-game-storage-bridge.js"]);
-
-  for (const runtimeFile of expectedRuntimeFiles) {
-    assert.ok(multiGameHtml.includes(`"${runtimeFile}"`), runtimeFile);
-  }
-});
-
-test("multi-game bootstrap waits for boot completion before reporting ready", async () => {
-  let resolveBoot;
-  let scriptsAtBoot;
-  const { loadedScripts, messages } = executeBootstrap((scripts) => {
-    scriptsAtBoot = scripts;
-    return {
-      then(resolve) {
-        resolveBoot = resolve;
+// 运行 local-bootstrap.js，root 即沙箱 globalThis。
+// expectedBinId 用于让存储隔离桥的安装回调还原出正确的未加前缀账号。
+function runBootstrap({ search, localStorage, expectedBinId }) {
+  const sessionBacking = {};
+  const installCalls = [];
+  const messages = [];
+  const context = vm.createContext({
+    URLSearchParams,
+    btoa: (value) => Buffer.from(value, "binary").toString("base64"),
+    Date,
+    setTimeout: () => 0,
+    location: { search, origin: "https://helper.example" },
+    document: { body: { textContent: "" }, addEventListener() {} },
+    localStorage: makeStorage(localStorage),
+    sessionStorage: makeStorage(sessionBacking),
+    fetch: () => Promise.resolve({ ok: true, json: () => ({}) }),
+    parent: {
+      postMessage: (payload) => messages.push(payload),
+    },
+    cc: {},
+    MultiGameStorageBridge: {
+      validateScope: () => true,
+      createScopedStorageAdapter: () => {},
+      install: (root, scope) => {
+        installCalls.push(scope);
+        // 模拟桥接后：按 scope 暴露未加前缀的账号键。
+        root.localStorage = makeStorage({
+          current_bin_id: expectedBinId,
+          [`bin_data_${expectedBinId}`]: HEX,
+        });
       },
-    };
+    },
+  });
+  context.globalThis = context;
+
+  vm.runInContext(bootstrapScript, context);
+
+  return { context, installCalls, messages, sessionBacking };
+}
+
+test("single account seeds a session and stubs the /api/h5 context fetch", async () => {
+  const { context, messages, sessionBacking } = runBootstrap({
+    search: "",
+    localStorage: { current_bin_id: "acc-1", "bin_data_acc-1": HEX },
+    expectedBinId: "acc-1",
   });
 
-  await flushBootstrap();
-  assert.equal(typeof resolveBoot, "function");
-  assert.deepEqual(loadedScripts, expectedRuntimeFiles);
-  assert.deepEqual(scriptsAtBoot, expectedRuntimeFiles);
+  const session = JSON.parse(sessionBacking.xyfb_h5_session_v1);
+  assert.match(session.cookieName, /^XYFB_H5_[A-Za-z0-9_-]{16,128}$/);
+  assert.ok(session.expiresAt > Date.now());
+  // 单账号不安装隔离桥、不向父窗口上报。
   assert.deepEqual(messages, []);
 
-  resolveBoot();
-  await flushBootstrap();
-  assert.equal(messages.length, 1);
-  assert.deepEqual(JSON.parse(JSON.stringify(messages[0])), {
-    payload: {
-      channel: "multi-game",
-      version: 1,
-      type: "ready",
-      scope: "mg-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    },
-    origin: "https://helper.example",
-  });
+  const body = await (await context.fetch("/api/h5/sessions/context")).json();
+  assert.equal(body.success, true);
+  assert.equal(body.data.accountBase64, EXPECTED_BASE64);
+  assert.ok(Array.isArray(body.data.scripts));
 });
 
-test("multi-game bootstrap uses the native button to minimize the account tool", async () => {
-  let minimizedAtBoot = false;
-  const { binTool, minimizeBtn } = executeBootstrap((_scripts, state) => {
-    minimizedAtBoot = state.binTool.classList.contains("minimized");
-    return Promise.resolve();
+test("missing bin leaves the page untouched for session-gate to fail", () => {
+  const { sessionBacking, installCalls } = runBootstrap({
+    search: "",
+    localStorage: {},
+    expectedBinId: "",
   });
-
-  await flushBootstrap();
-
-  assert.equal(minimizeBtn.clickCount, 1);
-  assert.equal(minimizedAtBoot, true);
-  assert.equal(binTool.classList.contains("minimized"), true);
+  assert.equal(sessionBacking.xyfb_h5_session_v1, undefined);
+  assert.deepEqual(installCalls, []);
 });
 
-test("multi-game bootstrap reports boot rejection as fatal", async () => {
-  let rejectBoot;
-  const { messages, splash } = executeBootstrap(() => ({
-    then(_resolve, reject) {
-      rejectBoot = reject;
+test("multi account installs the storage bridge and marks readiness", () => {
+  const scope = "mg-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const { context, installCalls, messages } = runBootstrap({
+    search: `?scope=${scope}&bin_id=acc-1`,
+    localStorage: {
+      [`multi-game:${scope}:current_bin_id`]: "acc-1",
+      [`multi-game:${scope}:bin_data_acc-1`]: HEX,
     },
-  }));
+    expectedBinId: "acc-1",
+  });
 
-  await flushBootstrap();
-  assert.equal(typeof rejectBoot, "function");
-  rejectBoot(new Error("bundle versions unavailable"));
-  await flushBootstrap();
+  assert.deepEqual(installCalls, [scope]);
+  assert.equal(context.__MULTI_GAME_BRIDGE_READY__.scope, scope);
+  assert.equal(context.__MULTI_GAME_BRIDGE_READY__.binId, "acc-1");
+  // 场景未就绪（cc 为空对象），本轮不发送 ready。
+  assert.deepEqual(messages, []);
+});
 
-  assert.equal(splash.textContent, "游戏资源加载失败");
+test("multi account reports fatal without installing the bridge when seed missing", () => {
+  const scope = "mg-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  const { context, installCalls, messages } = runBootstrap({
+    search: `?scope=${scope}&bin_id=acc-9`,
+    localStorage: {},
+    expectedBinId: "acc-9",
+  });
+
+  assert.deepEqual(installCalls, []);
   assert.equal(messages.length, 1);
-  assert.equal(messages[0].payload.type, "fatal");
-  assert.equal(messages[0].payload.code, "runtime-load-failed");
+  assert.equal(messages[0].channel, "multi-game");
+  assert.equal(messages[0].type, "fatal");
+  assert.equal(messages[0].code, "bridge-install-failed");
+  assert.equal(context.__MULTI_GAME_BRIDGE_READY__, undefined);
 });

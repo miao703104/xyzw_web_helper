@@ -19,7 +19,8 @@ export default antfu(
       "src/utils/apexStageMap.js",
       "src/utils/readable-xyzw-ws.js",
       "public/game/{assets,src}/**",
-      "public/game/{cocos2d-*,game-defines.*,main.*,patch*,sh1*,xh.js}",
+      // Vendored/minified game client bundles are not project-maintained.
+      "public/game/{boot-loader,cocos-settings,cocos2d-js-min,game-defines,platform-mock,runtime-patch,server-switch,session-gate,viewport-sync}.js",
       "**/*.md",
       "pnpm-lock.yaml",
     ],
