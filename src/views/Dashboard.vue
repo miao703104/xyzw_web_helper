@@ -179,7 +179,9 @@ const currentDate = computed(() => {
   });
 });
 
-const quickActions = ref([
+// 静态列表：不能包 ref/reactive，否则图标组件被响应式代理会触发
+// "Vue received a Component that was made a reactive object" 警告
+const quickActions = [
   {
     id: 1,
     icon: GameController,
@@ -215,7 +217,7 @@ const quickActions = ref([
     description: "测试WebSocket连接和游戏命令",
     action: "websocket-test",
   },
-]);
+];
 
 const handleManageTokens = () => {
   // 降噪

@@ -25,6 +25,87 @@
 (function seedSh1Accounts(root) {
   "use strict";
 
+  const LS = root.localStorage;
+
+  // ---------- GameBridge 与上号器选中账号同步 ----------
+  // server-switch.js 在 XHR 层用 GameBridge.getBinData()（会话开场账号的
+  // BIN）强制替换 login/serverlist 请求体；runtime-patch.js 用
+  // GameBridge.getTargetServerId()（会话持久化的区服）覆写包内 serverId。
+  // 两者都早于/高于上号器在 JS 层的 authUser hook，导致切换账号后仍
+  // 进入开场账号的区（串区）。这里把两个取值改为跟随 current_bin_id。
+  function hexToBase64(hex) {
+    let bin = "";
+    for (let i = 0; i < hex.length; i += 2) {
+      bin += String.fromCharCode(parseInt(hex.substr(i, 2), 16));
+    }
+    return root.btoa(bin);
+  }
+
+  function currentBinBase64() {
+    try {
+      const id = LS.getItem("current_bin_id");
+      const hex = id ? LS.getItem(`bin_data_${id}`) : "";
+      if (hex && /^[0-9a-fA-F]+$/.test(hex)) return hexToBase64(hex);
+    } catch {
+      // 读不到时退回会话逻辑
+    }
+    return "";
+  }
+
+  function installGameBridgeSync() {
+    const gb = root.GameBridge;
+    if (!gb || gb.__sh1Sync) return;
+    gb.__sh1Sync = true;
+
+    const origGetBinData =
+      typeof gb.getBinData === "function" ? gb.getBinData.bind(gb) : () => "";
+    gb.getBinData = function () {
+      // serverlist 请求体改用当前选中账号的 BIN
+      return currentBinBase64() || origGetBinData();
+    };
+
+    const origGetTargetServerId =
+      typeof gb.getTargetServerId === "function"
+        ? gb.getTargetServerId.bind(gb)
+        : () => "";
+    gb.getTargetServerId = function () {
+      try {
+        const cur = currentBinBase64();
+        // 上号器已切到与开场会话不同的账号：不再强制覆写区服，
+        // 让账号 BIN 自带的 serverId 生效（authUser 链路上 server-switch
+        // 的 onServerIdChange 会把目标区服自纠正为新账号的）
+        if (cur && cur !== origGetBinData()) return "";
+      } catch {
+        // 异常时保持原行为
+      }
+      return origGetTargetServerId();
+    };
+
+    // 同步一次会话目标区服：若开场就选中了非会话账号，立即解除覆写
+    try {
+      const cur = currentBinBase64();
+      if (cur && cur !== origGetBinData() && typeof gb.onServerIdChange === "function") {
+        gb.onServerIdChange("");
+      }
+    } catch {
+      // 忽略
+    }
+  }
+
+  // session-gate.js 在 head 同步定义 GameBridge，先立即装一次；
+  // 轻量重试防脚本顺序变动（最长 5 秒）。
+  installGameBridgeSync();
+  let gbAttempts = 0;
+  const gbTimer = root.setInterval(() => {
+    gbAttempts += 1;
+    if (root.GameBridge) {
+      installGameBridgeSync();
+      root.clearInterval(gbTimer);
+    } else if (gbAttempts >= 25) {
+      root.clearInterval(gbTimer);
+    }
+  }, 200);
+
   // 上号器面板由本脚本在数据就绪后加载（所有退出路径必须调用且幂等）
   let sh1Loaded = false;
   function loadSh1() {
@@ -51,8 +132,6 @@
     loadSh1();
     return;
   }
-
-  const LS = root.localStorage;
 
   // ---------- BIN 格式转换（复刻 Dashboard 的 convertBinToLx） ----------
 
