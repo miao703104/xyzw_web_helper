@@ -21,6 +21,11 @@
  * 多账号（?scope=）帧只透传加载 sh1.js，不做播种：其 localStorage
  * 被隔离桥前缀化，读不到主应用 gameTokens 名称映射，
  * 账号列表由 gameLauncher 负责播种。
+ *
+ * 另外补一段“切换生效”看护：上号器点 ⚡ 只写 current_bin_id 并 hook
+ * LoginService，暴风引擎的 stateMachine.transition("SwitchRole") 不会真的
+ * 重走登录握手，导致必须手动刷新页面才切成功。本脚本在检测到选中账号
+ * 变更后，若一段时间内没有任何登录请求发出，就自动重载一次页面。
  */
 (function seedSh1Accounts(root) {
   "use strict";
@@ -106,11 +111,87 @@
     }
   }, 200);
 
+  // ---------- 切换生效看护：引擎内 SwitchRole 空转时补一次重载 ----------
+  // 判定“引擎确实重新登录了”的依据是登录后重新发出 serverlist/authuser
+  // 请求（XHR 或 fetch），若切换后一直没有，说明状态机没接管，就替用户
+  // 完成他原本手动的“刷新页面”。只在 current_bin_id 发生变更的那一次布防，
+  // 重载后不再有变更事件，因此不会形成 reload 循环。
+  const LOGIN_URL = /login\/serverlist|login\/authuser|authuser/i;
+  let lastLoginRequestAt = 0;
+
+  function markLoginRequest(url) {
+    if (typeof url === "string" && LOGIN_URL.test(url)) {
+      lastLoginRequestAt = Date.now();
+    }
+  }
+
+  function installLoginRequestProbe() {
+    const xhrOpen = root.XMLHttpRequest?.prototype?.open;
+    if (typeof xhrOpen === "function" && !xhrOpen.__sh1SwitchProbe) {
+      const wrapped = function (method, url, ...rest) {
+        markLoginRequest(url);
+        return xhrOpen.call(this, method, url, ...rest);
+      };
+      wrapped.__sh1SwitchProbe = true;
+      root.XMLHttpRequest.prototype.open = wrapped;
+    }
+
+    const origFetch = root.fetch;
+    if (typeof origFetch === "function" && !origFetch.__sh1SwitchProbe) {
+      const wrappedFetch = function (input, init) {
+        try {
+          markLoginRequest(typeof input === "string" ? input : input?.url);
+        } catch {
+          // 探测失败不影响请求
+        }
+        return origFetch.call(this, input, init);
+      };
+      wrappedFetch.__sh1SwitchProbe = true;
+      root.fetch = wrappedFetch;
+    }
+  }
+
+  let switchTimer = 0;
+  let switchArmedAt = 0;
+
+  function armSwitchWatchdog(binId) {
+    installLoginRequestProbe();
+    switchArmedAt = Date.now();
+    if (switchTimer) root.clearTimeout(switchTimer);
+    switchTimer = root.setTimeout(() => {
+      switchTimer = 0;
+      if (lastLoginRequestAt >= switchArmedAt) {
+        console.log("[sh1-bridge] 引擎已重走登录流程，交给引擎完成切换");
+        return;
+      }
+      console.log(`[sh1-bridge] 引擎未重新登录，自动重载以生效新账号: ${binId}`);
+      root.location.reload();
+    }, 4500);
+  }
+
+  let switchHooked = false;
+  function installSwitchWatchdog() {
+    if (switchHooked || typeof LS.setItem !== "function") return;
+    switchHooked = true;
+    const origSetItem = LS.setItem.bind(LS);
+    LS.setItem = function (key, value) {
+      const previous = LS.getItem(key);
+      origSetItem(key, value);
+      const next = value == null ? "" : String(value);
+      // 播种阶段结束后才会装本钩子，因此这里只会捕获上号器面板的切换
+      if (key === "current_bin_id" && next && next !== previous) {
+        armSwitchWatchdog(next);
+      }
+    };
+  }
+
   // 上号器面板由本脚本在数据就绪后加载（所有退出路径必须调用且幂等）
   let sh1Loaded = false;
   function loadSh1() {
     if (sh1Loaded) return;
     sh1Loaded = true;
+    // 播种已完成，此后对 current_bin_id 的写入都来自上号器点击切换
+    installSwitchWatchdog();
     const script = root.document.createElement("script");
     script.id = "sh1-script";
     script.src = "./sh1.js?v=20260810140000";
