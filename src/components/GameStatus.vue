@@ -15,25 +15,18 @@
     <!-- 身份牌常驻（嵌入式，Tabs 上方） -->
     <IdentityCard embedded />
 
-    <!-- 下方选卡分区切换（Tabs）：日常｜俱乐部｜活动 -->
-    <n-tabs
-      class="section-tabs"
-      v-model:value="activeSection"
-      type="line"
-      animated
-      size="small"
-    >
-      <n-tab-pane name="daily" tab="日常" />
-      <n-tab-pane name="club" tab="俱乐部" />
-      <n-tab-pane name="activity" tab="活动" />
-      <n-tab-pane v-if="ENABLE_TOOLS_TAB" name="tools" tab="工具" />
-      <n-tab-pane name="apexChallengeGroup" tab="逐鹿盐山" />
-      <n-tab-pane name="campChallengeGroup" tab="营地挑战" />
-      <n-tab-pane name="saltFieldGroup" tab="盐场" />
-      <n-tab-pane name="peachGroup" tab="蟠桃园" />
-      <n-tab-pane name="rankGroup" tab="排行榜" />
-      <n-tab-pane name="fightPvp" tab="切磋" />
-    </n-tabs>
+    <!-- 下方分区切换（平铺按钮）：日常｜俱乐部｜活动｜工具｜… 常驻可见，点击切换下方内容 -->
+    <div class="section-buttons">
+      <n-button
+        v-for="sec in sectionList"
+        :key="sec.name"
+        size="small"
+        :type="activeSection === sec.name ? 'primary' : 'default'"
+        @click="activeSection = sec.name"
+      >
+        {{ sec.label }}
+      </n-button>
+    </div>
 
     <!-- 阵容（仅日常） -->
     <TeamFormation v-show="activeSection === 'daily'" />
@@ -577,6 +570,20 @@ const ENABLE_LEGION_MATCH = false;
 const ENABLE_LEGION_SIGNIN_CARD = false;
 const ENABLE_TOOLS_TAB = true; // 工具分区开关
 
+// 分区平铺按钮列表（替代原 n-tabs 标签栏，常驻可见）
+const sectionList = [
+  { name: "daily", label: "日常" },
+  { name: "club", label: "俱乐部" },
+  { name: "activity", label: "活动" },
+  ...(ENABLE_TOOLS_TAB ? [{ name: "tools", label: "工具" }] : []),
+  { name: "apexChallengeGroup", label: "逐鹿盐山" },
+  { name: "campChallengeGroup", label: "营地挑战" },
+  { name: "saltFieldGroup", label: "盐场" },
+  { name: "peachGroup", label: "蟠桃园" },
+  { name: "rankGroup", label: "排行榜" },
+  { name: "fightPvp", label: "切磋" },
+];
+
 // 盐场战绩入口已移动至俱乐部信息模块
 
 // 学习答题逻辑已移动到 StudyChallengeCard 组件
@@ -706,15 +713,14 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-.section-tabs {
-  margin: 0 var(--spacing-sm) var(--spacing-md) var(--spacing-sm);
+.section-buttons {
   grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  margin: 0 var(--spacing-sm) var(--spacing-md) var(--spacing-sm);
+  padding-bottom: var(--spacing-sm);
   border-bottom: 1px solid var(--border-light);
-  overflow: auto;
-}
-
-.section-tabs :deep(.n-tabs-pane-wrapper) {
-  display: none;
 }
 
 .warrank-full-container {

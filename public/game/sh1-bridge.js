@@ -1,0 +1,275 @@
+/**
+ * 上号器数据桥接（在 sh1.js 之前加载）
+ *
+ * 上号器面板的账号列表来自 localStorage 的 bin_file_list / bin_data_{id}，
+ * 但主应用只在"打开游戏"时为当前选中的 Token 播种一条；其余账号的 BIN
+ * 一直存放在 IndexedDB（库 xyzw / 表 tokens，keyPath=id）里，导致上号器
+ * 显示"未加载 BIN 文件"。本脚本在单账号游戏帧内把 IndexedDB 中的全部
+ * 账号 BIN 同步进上号器读取的 localStorage 键，并自动触发一次面板刷新。
+ *
+ * 数据流（与 Dashboard.openGame 的转换保持一致）：
+ *   IndexedDB xyzw/tokens (ArrayBuffer, px/pl 格式)
+ *     → px 转 lx（window.XXL.encryptLX + window.lz4js，页面已加载）
+ *     → localStorage: bin_data_{id}(hex) + bin_file_list(元数据) + current_bin_id
+ *     → 同步完成后才动态加载 sh1.js，面板首渲染即有完整列表
+ *
+ * 注意：上号器的 #refreshBtn 点击是 location.reload()（整页重载），
+ * 绝不能自动点击它——会导致 reload 死循环、游戏打不开。因此改为
+ * “先播种后加载”：index.html 不再静态引入 sh1.js，由本脚本在所有
+ * 退出路径上恰好加载一次。
+ *
+ * 多账号（?scope=）帧只透传加载 sh1.js，不做播种：其 localStorage
+ * 被隔离桥前缀化，读不到主应用 gameTokens 名称映射，
+ * 账号列表由 gameLauncher 负责播种。
+ */
+(function seedSh1Accounts(root) {
+  "use strict";
+
+  // 上号器面板由本脚本在数据就绪后加载（所有退出路径必须调用且幂等）
+  let sh1Loaded = false;
+  function loadSh1() {
+    if (sh1Loaded) return;
+    sh1Loaded = true;
+    const script = root.document.createElement("script");
+    script.id = "sh1-script";
+    script.src = "./sh1.js?v=20260810140000";
+    script.charset = "utf-8";
+    (root.document.body || root.document.documentElement).appendChild(script);
+  }
+
+  try {
+    const search = new URLSearchParams(root.location.search);
+    if (search.get("scope")) {
+      loadSh1(); // 多账号隔离帧：不桥接，只透传加载
+      return;
+    }
+    if (root.__MULTI_GAME_STORAGE_SCOPE__) {
+      loadSh1();
+      return;
+    }
+  } catch {
+    loadSh1();
+    return;
+  }
+
+  const LS = root.localStorage;
+
+  // ---------- BIN 格式转换（复刻 Dashboard 的 convertBinToLx） ----------
+
+  function extractKey(bytes) {
+    return (
+      (((bytes[2] >> 6) & 1) << 7) |
+      (((bytes[2] >> 4) & 1) << 6) |
+      (((bytes[2] >> 2) & 1) << 5) |
+      ((bytes[2] & 1) << 4) |
+      (((bytes[3] >> 6) & 1) << 3) |
+      (((bytes[3] >> 4) & 1) << 2) |
+      (((bytes[3] >> 2) & 1) << 1) |
+      (bytes[3] & 1)
+    );
+  }
+
+  function encodeKey(bytes, r) {
+    bytes[2] =
+      (bytes[2] & 0b10101010) |
+      (((r >> 7) & 1) << 6) |
+      (((r >> 6) & 1) << 4) |
+      (((r >> 5) & 1) << 2) |
+      ((r >> 4) & 1);
+    bytes[3] =
+      (bytes[3] & 0b10101010) |
+      (((r >> 3) & 1) << 6) |
+      (((r >> 2) & 1) << 4) |
+      (((r >> 1) & 1) << 2) |
+      (r & 1);
+  }
+
+  function xDecrypt(bytes) {
+    const t = extractKey(bytes);
+    const out = new Uint8Array(bytes);
+    for (let n = out.length; --n >= 4; ) out[n] ^= t;
+    return out.subarray(4);
+  }
+
+  function lxEncrypt(plain) {
+    const lz4 = root.lz4js;
+    if (!lz4?.compress) throw new Error("lz4js 未就绪");
+    const compressed = lz4.compress(plain);
+    const out = new Uint8Array(
+      compressed instanceof Uint8Array
+        ? compressed
+        : new Uint8Array(compressed),
+    );
+    const r = 2 + ~~(Math.random() * 248);
+    for (let n = Math.min(out.length, 100); --n >= 0; ) out[n] ^= r;
+    if (out.length >= 4) {
+      out[0] = 0x70; // p
+      out[1] = 0x6c; // l
+      encodeKey(out, r);
+    }
+    return out;
+  }
+
+  /** px 格式转 lx；pl（已是 lx）与其它格式原样返回。 */
+  function convertToLx(bytes) {
+    if (bytes.length > 4 && bytes[0] === 0x70 && bytes[1] === 0x6c) {
+      return bytes;
+    }
+    if (bytes.length > 4 && bytes[0] === 0x70 && bytes[1] === 0x78) {
+      try {
+        return lxEncrypt(xDecrypt(bytes));
+      } catch (error) {
+        console.warn("[sh1-bridge] px→lx 转换失败，按原样写入:", error);
+      }
+    }
+    return bytes;
+  }
+
+  function bytesToHex(bytes) {
+    let hex = "";
+    for (let i = 0; i < bytes.length; i += 1) {
+      hex += bytes[i].toString(16).padStart(2, "0");
+    }
+    return hex;
+  }
+
+  function formatSize(bytes) {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  // ---------- localStorage 读写（上号器使用的键） ----------
+
+  function loadList() {
+    try {
+      const list = JSON.parse(LS.getItem("bin_file_list") || "[]");
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function loadTokenNames() {
+    const names = new Map();
+    try {
+      const tokens = JSON.parse(LS.getItem("gameTokens") || "[]");
+      if (Array.isArray(tokens)) {
+        tokens.forEach((token) => {
+          if (token && token.id) names.set(String(token.id), token.name || "");
+        });
+      }
+    } catch {
+      // gameTokens 不存在时退化为用 IndexedDB 键做名称
+    }
+    return names;
+  }
+
+  // ---------- IndexedDB（主应用 useIndexedDB：库 xyzw / 表 tokens） ----------
+
+  function openXyzwDb() {
+    return new Promise((resolve) => {
+      try {
+        const request = indexedDB.open("xyzw", 1);
+        request.onupgradeneeded = () => {
+          // 库不存在说明从未导入过 Token：不要建空库，直接放弃。
+          request.transaction?.abort?.();
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => resolve(null);
+        request.onblocked = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  function getAllTokenRecords(db) {
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction("tokens", "readonly");
+        const request = tx.objectStore("tokens").getAll();
+        request.onsuccess = () => resolve(request.result || []);
+        request.onerror = () => resolve([]);
+        tx.onabort = () => resolve([]);
+      } catch {
+        resolve([]);
+      }
+    });
+  }
+
+  // ---------- 主流程 ----------
+
+  async function seed() {
+    const db = await openXyzwDb();
+    if (!db) return;
+    let records;
+    try {
+      records = await getAllTokenRecords(db);
+    } finally {
+      try {
+        db.close();
+      } catch {
+        // 忽略
+      }
+    }
+    if (!records.length) return;
+
+    const names = loadTokenNames();
+    const list = loadList();
+    let changed = false;
+
+    records.forEach((record) => {
+      const id = String(record?.id ?? "");
+      const data = record?.data;
+      if (!id || !(data instanceof ArrayBuffer) || data.byteLength < 5) return;
+
+      const hex = bytesToHex(convertToLx(new Uint8Array(data)));
+      if (!hex) return;
+      if (LS.getItem(`bin_data_${id}`) !== hex) {
+        LS.setItem(`bin_data_${id}`, hex);
+        changed = true;
+      }
+
+      if (!list.find((item) => item && item.id === id)) {
+        list.push({
+          id,
+          name: names.get(id) || id,
+          byteLength: data.byteLength,
+          size: formatSize(data.byteLength),
+          order: list.length,
+        });
+        changed = true;
+      }
+    });
+
+    if (changed) {
+      LS.setItem("bin_file_list", JSON.stringify(list));
+      console.log(`[sh1-bridge] 已同步 ${list.length} 个账号到上号器列表`);
+    }
+
+    // 当前登录账号兜底：URL bin_id > 主应用 selectedTokenId > 首个账号
+    if (!LS.getItem("current_bin_id")) {
+      const urlBinId = new URLSearchParams(root.location.search).get("bin_id");
+      let selectedId = "";
+      try {
+        selectedId = JSON.parse(LS.getItem("selectedTokenId") || '""') || "";
+      } catch {
+        selectedId = LS.getItem("selectedTokenId") || "";
+      }
+      const fallback = urlBinId || selectedId || list[0]?.id || "";
+      if (fallback) LS.setItem("current_bin_id", fallback);
+    }
+  }
+
+  try {
+    seed()
+      .catch((error) =>
+        console.warn("[sh1-bridge] 同步失败（不影响游戏）:", error),
+      )
+      .then(loadSh1); // 无论同步成败，都要把上号器加载起来
+  } catch (error) {
+    console.warn("[sh1-bridge] 初始化异常:", error);
+    loadSh1();
+  }
+})(globalThis);
