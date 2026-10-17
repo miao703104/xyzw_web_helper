@@ -194,6 +194,7 @@
           animated
           v-model:value="saltFieldSubTab"
           size="small"
+          style="width: 100%; max-width: 720px"
         >
           <n-tab-pane name="warrank" tab="盐场" />
           <n-tab-pane name="weekBattle" tab="本周盐场战绩" />
@@ -273,6 +274,7 @@
           animated
           v-model:value="peachSubTab"
           size="small"
+          style="width: 100%; max-width: 520px"
         >
           <n-tab-pane name="peach" tab="蟠桃园信息" />
           <n-tab-pane name="peachBattle" tab="蟠桃园战绩" />
@@ -321,7 +323,13 @@
           justify-content: center;
         "
       >
-        <n-tabs type="segment" animated v-model:value="rankSubTab" size="small">
+        <n-tabs
+          type="segment"
+          animated
+          v-model:value="rankSubTab"
+          size="small"
+          style="width: 100%; max-width: 720px"
+        >
           <n-tab-pane name="serverrank" tab="区服榜" />
           <n-tab-pane name="toprank" tab="巅峰榜" />
           <n-tab-pane name="topclubrank" tab="俱乐部榜" />
