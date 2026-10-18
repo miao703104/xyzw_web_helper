@@ -775,10 +775,13 @@ watch(
   justify-content: space-between;
   align-items: center;
   gap: var(--spacing-lg);
+  flex-wrap: wrap;
 }
 
 .search-box {
-  width: 280px;
+  width: clamp(180px, 30%, 280px);
+  flex: 1 1 180px;
+  max-width: 280px;
 }
 
 .tasks-section {

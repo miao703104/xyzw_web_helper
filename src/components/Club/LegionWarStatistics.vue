@@ -691,7 +691,7 @@ onUnmounted(() => {
       display: flex;
       justify-content: center;
       align-items: center;
-      height: 600px; /* 给个固定高度或者 min-height */
+      height: min(600px, 80vh); /* 随视口高度自适应 */
       padding: 40px;
     }
 

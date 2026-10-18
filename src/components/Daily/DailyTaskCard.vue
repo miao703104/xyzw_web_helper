@@ -77,7 +77,7 @@
       v-model:show="showSettings"
       preset="card"
       title="任务设置"
-      style="width: 480px"
+      style="width: 90%; max-width: 480px"
     >
       <template #header>
         <div class="modal-header">

@@ -1348,8 +1348,9 @@ onMounted(() => {
 .hero-card.compact {
   padding: 12px;
   min-height: auto;
-  width: 130px; /* 调整卡片宽度 */
-  height: 190px; /* 调整卡片高度 */
+  width: min(130px, 100%); /* 调整卡片宽度，窄屏自动收缩 */
+  height: auto;
+  aspect-ratio: 13 / 19; /* 保持原有 130x190 比例 */
   display: flex;
   flex-direction: column;
   justify-content: center;

@@ -1077,13 +1077,17 @@
               >查看账号模板引用</n-button
             >
           </div>
-          <n-input placeholder="搜索模板" size="small" style="width: 200px" />
+          <n-input
+            placeholder="搜索模板"
+            size="small"
+            style="width: 40%; min-width: 120px; max-width: 200px"
+          />
         </div>
 
         <!-- Template List -->
         <div
           class="template-list"
-          style="max-height: 400px; overflow-y: auto; margin-bottom: 16px"
+          style="max-height: 50vh; overflow-y: auto; margin-bottom: 16px"
         >
           <n-card
             v-for="template in filteredTaskTemplates"
@@ -1176,7 +1180,7 @@
         <!-- Account Template List -->
         <div
           class="account-template-list"
-          style="max-height: 400px; overflow-y: auto; margin-bottom: 16px"
+          style="max-height: 50vh; overflow-y: auto; margin-bottom: 16px"
         >
           <n-card
             v-for="item in filteredAccountTemplates"
@@ -1720,7 +1724,9 @@
           :key="`${itemIndex}-${item.itemId ?? 'new'}`"
           style="
             display: grid;
-            grid-template-columns: 220px 120px 120px 1fr 96px;
+            grid-template-columns:
+              minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr)
+              minmax(0, 2fr) minmax(64px, 96px);
             gap: 12px;
             align-items: center;
             margin-bottom: 12px;
@@ -1779,7 +1785,7 @@
       title="定时任务列表"
       style="width: 90%; max-width: 800px"
     >
-      <div class="tasks-list" style="max-height: 600px; overflow-y: auto">
+      <div class="tasks-list" style="max-height: 60vh; overflow-y: auto">
         <div
           v-for="task in scheduledTasks"
           :key="task.id"
@@ -6373,11 +6379,11 @@ const stopBatch = () => {
 }
 
 .right-column {
-  width: 400px;
+  width: clamp(300px, 30%, 400px);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  height: 700px;
+  height: min(700px, 100%);
 }
 
 .page-header {
@@ -6581,7 +6587,7 @@ const stopBatch = () => {
 /* Responsive Design */
 @media (max-width: 1200px) {
   .right-column {
-    width: 380px;
+    width: clamp(280px, 32%, 380px);
   }
 }
 

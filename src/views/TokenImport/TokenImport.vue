@@ -669,7 +669,7 @@
       v-model:show="showEditModal"
       preset="card"
       title="编辑Token"
-      style="width: 500px"
+      style="width: 90%; max-width: 500px"
     >
       <n-form
         ref="editFormRef"

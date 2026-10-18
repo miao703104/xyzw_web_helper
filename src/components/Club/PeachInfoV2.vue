@@ -193,7 +193,8 @@
         :bordered="false"
         size="small"
         striped
-        :scroll-x="1400"
+        flex-height
+        :scroll-x="1840"
         class="members-data-table"
       />
     </div>
@@ -1658,7 +1659,9 @@ const columns = [
   {
     title: "阵容(红数)[四圣等级]",
     key: "lineup",
-    width: null,
+    /* 内容是一排 nowrap 的武将小卡片，必须给明确列宽，
+       否则单元格内容会溢出到表格外，横向滚动条也滚不到 */
+    width: 720,
     align: "left",
     render: (row) => {
       const heroes = row.heroList || [];
@@ -2094,8 +2097,8 @@ const handleExportImage = async () => {
 
     // 表格真实内容宽度（min-width 已从 CSS 移除，靠 scrollWidth 拿）
     const tableWidth = tableContainer
-      ? Math.max(tableContainer.scrollWidth, bodyEl?.scrollWidth || 0, 1400)
-      : 1400;
+      ? Math.max(tableContainer.scrollWidth, bodyEl?.scrollWidth || 0, 1840)
+      : 1840;
     // 卡片左右各 16px padding
     const exportWidth = Math.ceil(tableWidth) + 32;
 
@@ -2178,7 +2181,7 @@ watch(selectedTokenId, (newTokenId, oldTokenId) => {
   flex-direction: column;
   box-sizing: border-box;
   overflow: hidden;
-  /* flex 子项默认 min-width:auto，会被 1400px 的表格内容撑宽，这里显式压回去 */
+  /* flex 子项默认 min-width:auto，会被 1840px 的表格内容撑宽，这里显式压回去 */
   min-width: 0;
   max-width: 100%;
 }
@@ -2204,6 +2207,8 @@ watch(selectedTokenId, (newTokenId, oldTokenId) => {
     height: auto !important;
     max-height: none !important;
     overflow: visible !important;
+    /* 抵消 flex-height 的 flex:1 收缩，让截图时按内容完整展开 */
+    flex: none !important;
   }
 
   /* 固定表头在导出时会重叠，还原成普通流 */
@@ -2575,11 +2580,13 @@ watch(selectedTokenId, (newTokenId, oldTokenId) => {
 .members-table {
   margin-top: 20px;
   flex: 1;
+  /* flex-height 需要高度链路确定：允许收缩，表格内部自己滚动 */
+  min-height: 0;
   overflow: hidden;
   /* Use NDataTable's scroll or auto here */
   display: flex;
   flex-direction: column;
-  /* 关键：不让表格的 1400px 内容宽度撑破外层 flex 列，
+  /* 关键：不让表格的 1840px 内容宽度撑破外层 flex 列，
      否则 toolbar 会被顶出可视区域（导出图片/刷新按钮看不见） */
   min-width: 0;
   max-width: 100%;
@@ -2630,6 +2637,21 @@ watch(selectedTokenId, (newTokenId, oldTokenId) => {
 
 :deep(.n-data-table) {
   height: 100%;
+}
+
+/* flex-height 模式：表格占满剩余高度，行区域内部纵向滚动，
+   横向滚动条固定在可视区底部（否则会被 overflow:hidden 裁掉，看起来像不能滚） */
+:deep(.members-data-table) {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
+/* 横向滚动条常显，方便发现和拖拽 */
+:deep(
+  .members-data-table .n-scrollbar-rail--horizontal .n-scrollbar-rail__scrollbar
+) {
+  opacity: 1 !important;
 }
 
 :deep(.n-data-table .n-data-table-th) {
@@ -2698,6 +2720,9 @@ watch(selectedTokenId, (newTokenId, oldTokenId) => {
   align-items: stretch;
   gap: 4px;
   padding: 2px 0;
+  /* 卡片总宽超过列宽时，在单元格内部左右滚动，不溢出盖住后面的列 */
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 :deep(.lineup-hero-card) {
@@ -2706,6 +2731,7 @@ watch(selectedTokenId, (newTokenId, oldTokenId) => {
   justify-content: center;
   gap: 2px;
   min-width: 0;
+  flex-shrink: 0;
   padding: 3px 6px;
   border-radius: 5px;
   background-color: rgba(64, 169, 255, 0.07);

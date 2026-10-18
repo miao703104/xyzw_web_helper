@@ -679,6 +679,8 @@ watch(() => roleInfo.value, initializeAvatar, { deep: true });
 
 .identity-card.embedded {
   width: 100%;
+  /* 内嵌版是通栏卡片，不受弹窗版 360px 上限约束（还原原本样式） */
+  max-width: none;
   position: relative;
   background: linear-gradient(180deg, var(--bg-primary), var(--bg-secondary));
   border-radius: var(--border-radius-xl);
@@ -698,6 +700,7 @@ watch(() => roleInfo.value, initializeAvatar, { deep: true });
   position: fixed;
   top: 0;
   width: 360px;
+  max-width: min(360px, 92vw);
   background: var(--bg-primary);
   border-radius: var(--border-radius-xl);
   padding: var(--spacing-lg);

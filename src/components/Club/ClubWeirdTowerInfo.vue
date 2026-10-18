@@ -585,9 +585,9 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
-  min-width: 200px;
+  min-width: 120px;
   max-width: 200px;
-  flex-shrink: 0;
+  flex: 1 1 200px;
 }
 
 .ranking-number {

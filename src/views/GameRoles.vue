@@ -100,7 +100,7 @@
         v-model:show="showAddModal"
         preset="card"
         title="添加游戏角色"
-        style="width: 500px"
+        style="width: 90%; max-width: 500px"
       >
         <n-form
           ref="roleFormRef"

@@ -734,6 +734,8 @@ onUnmounted(() => {
 .warrank-full-container {
   grid-column: 1 / -1;
   width: 100%;
+  /* 防止内部宽表格（如蟠桃样式二 1840px）撑宽外层网格轨道 */
+  min-width: 0;
   height: calc(100vh - 200px);
   min-height: 600px;
   overflow: hidden;
@@ -762,6 +764,9 @@ onUnmounted(() => {
 .rank-group {
   grid-column: 1 / -1;
   width: 100%;
+  /* 关键：grid 项默认 min-width:auto，会被内部宽表格撑破视口，
+     导致上方身份牌（VS 头部）跟着变宽被裁剪，这里压回 0 */
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }

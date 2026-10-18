@@ -615,7 +615,7 @@
       v-model:show="voteDialogVisible"
       preset="card"
       :title="`助威 ${voteTargetName || ''}`"
-      style="width: 380px"
+      style="width: 90%; max-width: 380px"
       :bordered="false"
     >
       <div class="vote-dialog-body">

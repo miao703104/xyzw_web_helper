@@ -528,3 +528,19 @@ img {
     overflow-y: auto !important;
   }
 }
+
+// Naive UI 弹层响应式保护：即使内部写了固定 px 宽度，也不会超出视口
+.n-modal,
+.n-dialog {
+  max-width: 95vw;
+}
+
+.n-drawer {
+  max-width: 90vw;
+}
+
+// 页面级默认滚动保护：避免固定宽度内容被裁剪
+.default-layout .main {
+  width: 100%;
+  overflow-x: auto;
+}

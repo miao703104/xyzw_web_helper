@@ -1309,6 +1309,7 @@ onMounted(() => {
   display: flex;
   gap: 20px;
   align-items: flex-start;
+  flex-wrap: wrap;
 }
 
 .style1-table-container {
@@ -1380,7 +1381,7 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 15px;
-  min-width: 250px;
+  min-width: min(250px, 100%);
 }
 
 .summary-card {
@@ -1576,7 +1577,8 @@ onMounted(() => {
 }
 
 .dashboard-mvp {
-  width: 160px;
+  width: min(160px, 100%);
+  flex-shrink: 0;
   background: #fff;
   border-radius: 12px;
   padding: 15px;

@@ -756,7 +756,7 @@ onUnmounted(() => {
       display: flex;
       justify-content: center;
       align-items: center;
-      height: 600px; /* 给个固定高度或者 min-height */
+      height: min(600px, 80vh); /* 随视口高度自适应 */
       padding: 40px;
     }
 
@@ -824,7 +824,7 @@ onUnmounted(() => {
     .main-content-layout {
       position: relative;
       width: 100%;
-      height: 960px;
+      height: min(960px, 90vh);
       display: flex;
       overflow: hidden;
 
@@ -870,7 +870,8 @@ onUnmounted(() => {
       }
 
       .side-info-panel {
-        width: 300px;
+        width: clamp(200px, 25%, 300px);
+        flex-shrink: 0;
         height: 100%;
         background: #fff;
         border-left: 1px solid #eee;

@@ -1484,7 +1484,7 @@ onBeforeUnmount(() => {
 }
 
 .search-input {
-  width: 180px;
+  width: min(180px, 100%);
 }
 
 .group-list-inline {
@@ -1762,7 +1762,7 @@ onBeforeUnmount(() => {
 }
 
 .log-filter-select {
-  width: 200px;
+  width: min(200px, 100%);
 }
 
 .log-filter-count {
@@ -1771,7 +1771,7 @@ onBeforeUnmount(() => {
 }
 
 .log-container {
-  height: 300px;
+  height: min(300px, 45vh);
   overflow-y: auto;
   padding: 2px;
   font-family: Consolas, "Courier New", monospace;

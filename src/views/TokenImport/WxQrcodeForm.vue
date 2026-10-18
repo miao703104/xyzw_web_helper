@@ -830,8 +830,8 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 200px;
-  height: 200px;
+  width: min(200px, 70vw);
+  aspect-ratio: 1 / 1;
   border: 2px dashed var(--border-light);
   border-radius: var(--border-radius-medium);
   cursor: pointer;
@@ -851,8 +851,9 @@ onUnmounted(() => {
 }
 
 .qr-image {
-  width: 200px;
-  height: 200px;
+  width: min(200px, 70vw);
+  height: auto;
+  aspect-ratio: 1 / 1;
   border: 2px solid var(--border-light);
   border-radius: var(--border-radius-medium);
   cursor: pointer;

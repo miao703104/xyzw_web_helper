@@ -1910,7 +1910,7 @@ const formatNumber = (num) => {
   .club-layout {
     display: grid;
     /* 左栏内容宽度不影响积分榜位置，工具栏独占首行。 */
-    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-columns: minmax(0, 1fr) clamp(280px, 30%, 380px);
     align-items: start;
     gap: 16px;
     width: 100%;
@@ -2031,7 +2031,7 @@ const formatNumber = (num) => {
 }
 
 .apply-list {
-  max-height: 200px;
+  max-height: min(200px, 40vh);
   overflow-y: auto;
   padding-right: 8px;
   border-radius: 8px;
