@@ -250,6 +250,8 @@ const FishMap = {
   1122: { name: "惊雷" },
   1123: { name: "月华" },
   1124: { name: "破阵" },
+  1125: { name: "公乘风" },
+  1126: { name: "母乘风" },
 };
 
 export { color, FishMap, PearlMap };
