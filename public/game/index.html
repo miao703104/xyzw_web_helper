@@ -72,10 +72,9 @@
     <!-- 雪花：内置油猴脚本管理器（游戏功能面板），提供 GM API 并自动加载 userScripts 中已导入的功能脚本 -->
     <script src="./xh.js?v=20260810140000" charset="utf-8"></script>
 
-    <!-- 默认启用的游戏增强脚本（各自轮询引擎模块就绪后自动生效） -->
-    <script src="./enhancements/salt-lineup.js" charset="utf-8"></script>
-    <script src="./enhancements/daily-lineup-plus.js" charset="utf-8"></script>
-    <script src="./enhancements/repeat-click.js" charset="utf-8"></script>
+    <!-- 增强脚本注册桥：把内置脚本登记进雪花管理器，统一在雪花面板显示每个脚本的开启/关闭按钮。
+         全部默认关闭，开启/关闭后需重新进入游戏生效。必须在 xh.js（雪花）之后加载。 -->
+    <script src="./enhancements/registry.js?v=20261022000000" charset="utf-8"></script>
     <link
       rel="stylesheet"
       crossorigin
