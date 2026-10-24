@@ -1,5 +1,6 @@
 // Electron 内置本地服务：
-// 1) 静态托管打包后的 dist/ 目录，让渲染进程通过 http://127.0.0.1:<port> 加载页面（同源、无 CORS）
+// 1) 静态托管打包后的 dist/ 目录，让渲染进程通过 http://127.0.0.1:<port> 加载页面（同源、无 CORS）；
+//    服务监听 0.0.0.0，同一局域网设备（手机浏览器等）也可通过 http://<本机IP>:<port> 访问
 // 2) 转发 /api/weixin、/api/weixin-long、/api/hortor、/api/hortor-ucenter 到目标域，等效于根目录 worker.js 与 vite proxy 的能力
 // 3) 通用 /api/proxy?url=xxx 兜底转发
 // 仅使用 Node 内置模块，不引入额外依赖
@@ -227,13 +228,15 @@ function startLocalServer(distDir, options = {}) {
 
   const server = http.createServer(createRequestHandler(distDir));
 
-  // 按顺序尝试候选端口，遇 EADDRINUSE 则试下一个
+  // 按顺序尝试候选端口；端口被占用（EADDRINUSE）则试下一个，
+  // 全部占用则报错退出（main.cjs 现仅固定 34567，不会静默换端口）
   const tryListen = (index) =>
     new Promise((resolve, reject) => {
       if (index >= preferredPorts.length) {
         reject(
           new Error(
-            `all preferred ports in use: ${preferredPorts.join(', ')}`,
+            `端口 ${preferredPorts.join(', ')} 被其他程序占用，无法启动本地服务。` +
+              `请关闭占用进程后重新启动（可用命令查看：netstat -ano | findstr :${preferredPorts[0]}）。`,
           ),
         );
         return;
@@ -248,7 +251,9 @@ function startLocalServer(distDir, options = {}) {
         }
       };
       server.once('error', onError);
-      server.listen(port, '127.0.0.1', () => {
+      // 监听 0.0.0.0：除本机 127.0.0.1 外，同一局域网的设备（如手机浏览器）
+      // 也可通过 http://<本机IP>:<port> 访问；桌面窗口仍使用 127.0.0.1 加载。
+      server.listen(port, '0.0.0.0', () => {
         server.removeListener('error', onError);
         resolve(server.address().port);
       });

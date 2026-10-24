@@ -32,10 +32,11 @@ if (app.isPackaged) {
 const isDev = process.env.ELECTRON_DEV === '1' && !app.isPackaged;
 const devServerUrl = process.env.VITE_DEV_SERVER_URL || 'http://localhost:3000';
 
-// 固定端口候选列表：必须固定，否则每次启动 origin 变化会导致
+// 固定端口：必须固定，否则每次启动 origin 变化会导致
 // localStorage / IndexedDB 数据丢失（token、自定义任务等无法持久化）。
-// 首选 34567，如果被其他程序占用则递增尝试。
-const PREFERRED_PORTS = [34567, 34568, 34569, 34570, 34571, 34572, 34573, 34574, 34575, 34576];
+// 仅使用 34567，不再递增 fallback：避免同一台机器上出现多个 origin 造成数据分裂，
+// 端口被占用时直接报错退出，由用户释放端口后重新启动。
+const PREFERRED_PORTS = [34567];
 
 let localServer = null;
 let mainWindow = null;
