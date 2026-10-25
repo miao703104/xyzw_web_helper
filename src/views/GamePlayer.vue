@@ -26,14 +26,17 @@ function goBack() {
   inset: 0;
   z-index: 1;
   background: #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .iframe-wrapper {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  /* 限制为竖屏 9:16 比例，防止宽屏时游戏 canvas 延伸到两侧 */
+  width: min(100vw, calc(100vh * 9 / 16));
+  height: 100%;
+  position: relative;
+  overflow: hidden;
 }
 
 .game-iframe {
