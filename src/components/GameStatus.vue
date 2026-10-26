@@ -189,19 +189,17 @@
           justify-content: center;
         "
       >
-        <n-tabs
-          type="segment"
-          animated
-          v-model:value="saltFieldSubTab"
-          size="small"
-          style="width: 100%; max-width: 720px"
-        >
-          <n-tab-pane name="warrank" tab="盐场" />
-          <n-tab-pane name="weekBattle" tab="本周盐场战绩" />
-          <n-tab-pane name="monthBattle" tab="本月盐场战绩" />
-          <n-tab-pane name="legionWarMap" tab="盐场地图" />
-          <n-tab-pane name="legionWarStatistics" tab="盐场战况" />
-        </n-tabs>
+        <div class="sub-nav-buttons" style="max-width: 720px">
+          <n-button
+            v-for="tab in saltFieldTabs"
+            :key="tab.name"
+            size="small"
+            :type="saltFieldSubTab === tab.name ? 'primary' : 'default'"
+            @click="saltFieldSubTab = tab.name"
+          >
+            {{ tab.label }}
+          </n-button>
+        </div>
       </div>
 
       <!-- 盐场匹配信息详情 样式切换 -->
@@ -269,16 +267,17 @@
           justify-content: center;
         "
       >
-        <n-tabs
-          type="segment"
-          animated
-          v-model:value="peachSubTab"
-          size="small"
-          style="width: 100%; max-width: 520px"
-        >
-          <n-tab-pane name="peach" tab="蟠桃园信息" />
-          <n-tab-pane name="peachBattle" tab="蟠桃园战绩" />
-        </n-tabs>
+        <div class="sub-nav-buttons" style="max-width: 520px">
+          <n-button
+            v-for="tab in peachTabs"
+            :key="tab.name"
+            size="small"
+            :type="peachSubTab === tab.name ? 'primary' : 'default'"
+            @click="peachSubTab = tab.name"
+          >
+            {{ tab.label }}
+          </n-button>
+        </div>
       </div>
 
       <!-- 蟠桃园信息 样式切换 -->
@@ -323,19 +322,17 @@
           justify-content: center;
         "
       >
-        <n-tabs
-          type="segment"
-          animated
-          v-model:value="rankSubTab"
-          size="small"
-          style="width: 100%; max-width: 720px"
-        >
-          <n-tab-pane name="serverrank" tab="区服榜" />
-          <n-tab-pane name="toprank" tab="巅峰榜" />
-          <n-tab-pane name="topclubrank" tab="俱乐部榜" />
-          <n-tab-pane name="goldclubrank" tab="黄金积分榜" />
-          <n-tab-pane name="greatRouteRank" tab="伟大航路积分榜" />
-        </n-tabs>
+        <div class="sub-nav-buttons" style="max-width: 720px">
+          <n-button
+            v-for="tab in rankTabs"
+            :key="tab.name"
+            size="small"
+            :type="rankSubTab === tab.name ? 'primary' : 'default'"
+            @click="rankSubTab = tab.name"
+          >
+            {{ tab.label }}
+          </n-button>
+        </div>
       </div>
 
       <div class="warrank-full-container" v-if="rankSubTab === 'serverrank'">
@@ -420,6 +417,26 @@ const activeSection = ref("daily");
 const saltFieldSubTab = ref("warrank");
 const peachSubTab = ref("peach");
 const rankSubTab = ref("serverrank");
+
+// 二级导航平铺按钮（原 n-tabs type="segment" 标签文字不渲染，改与分区按钮同一形态）
+const saltFieldTabs = [
+  { name: "warrank", label: "盐场" },
+  { name: "weekBattle", label: "本周盐场战绩" },
+  { name: "monthBattle", label: "本月盐场战绩" },
+  { name: "legionWarMap", label: "盐场地图" },
+  { name: "legionWarStatistics", label: "盐场战况" },
+];
+const peachTabs = [
+  { name: "peach", label: "蟠桃园信息" },
+  { name: "peachBattle", label: "蟠桃园战绩" },
+];
+const rankTabs = [
+  { name: "serverrank", label: "区服榜" },
+  { name: "toprank", label: "巅峰榜" },
+  { name: "topclubrank", label: "俱乐部榜" },
+  { name: "goldclubrank", label: "黄金积分榜" },
+  { name: "greatRouteRank", label: "伟大航路积分榜" },
+];
 
 // 盐场匹配信息详情 / 蟠桃园信息 界面样式选择（style1=原有样式，style2=移植样式）
 const warrankStyle = ref(
@@ -729,6 +746,16 @@ onUnmounted(() => {
   margin: 0 var(--spacing-sm) var(--spacing-md) var(--spacing-sm);
   padding-bottom: var(--spacing-sm);
   border-bottom: 1px solid var(--border-light);
+}
+
+/* 分组内二级导航：与分区按钮一致的平铺样式 */
+.sub-nav-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--spacing-sm);
+  width: 100%;
+  margin: 0 auto;
 }
 
 .warrank-full-container {

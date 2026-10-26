@@ -303,37 +303,16 @@
 
     <!-- 4 大多维战术视图切换 Tab -->
     <div class="view-tabs-container" v-if="battleInfo && !loading">
-      <n-tabs
-          v-model:value="activeViewTab"
-          type="segment"
-          animated
-          class="camp-main-tabs"
+      <!-- 平铺按钮切换（原 n-tabs segment 标签文字不渲染） -->
+      <n-button
+          v-for="tab in viewTabs"
+          :key="tab.name"
+          size="small"
+          :type="activeViewTab === tab.name ? 'primary' : 'default'"
+          @click="activeViewTab = tab.name"
       >
-        <n-tab name="battleMap">
-          <div class="tab-item-content">
-            <n-icon><ShieldOutline /></n-icon>
-            <span>⚔️ 今日据点沙盘 (击破图表)</span>
-          </div>
-        </n-tab>
-        <n-tab name="todayDetails">
-          <div class="tab-item-content">
-            <n-icon><FlameOutline /></n-icon>
-            <span>🎯 今日公会对战详细 (催刀督战)</span>
-          </div>
-        </n-tab>
-        <n-tab name="weekRoster">
-          <div class="tab-item-content">
-            <n-icon><TrophyOutline /></n-icon>
-            <span>📊 当周全员战绩 & 排位天梯</span>
-          </div>
-        </n-tab>
-        <n-tab name="lineupTable">
-          <div class="tab-item-content">
-            <n-icon><StatsChartOutline /></n-icon>
-            <span>🥋 详细武将布阵大表</span>
-          </div>
-        </n-tab>
-      </n-tabs>
+        <span class="tab-item-content">{{ tab.label }}</span>
+      </n-button>
     </div>
 
     <!-- 加载状态 -->
@@ -1120,15 +1099,21 @@
           </n-spin>
         </div>
 
-        <n-tabs
-            v-else
-            type="segment"
-            animated
-            size="small"
-            class="player-modal-tabs"
-        >
-          <!-- 选项卡一：进攻流水（我方主动进攻敌方成员，attackType === 1） -->
-          <n-tab-pane name="offense" tab="进攻流水">
+        <div v-else class="player-modal-tabs">
+          <div class="modal-sub-nav">
+            <n-button
+                size="small"
+                :type="modalTab === 'offense' ? 'primary' : 'default'"
+                @click="modalTab = 'offense'"
+            >进攻流水</n-button>
+            <n-button
+                size="small"
+                :type="modalTab === 'defense' ? 'primary' : 'default'"
+                @click="modalTab = 'defense'"
+            >防守流水</n-button>
+          </div>
+          <!-- 进攻流水（我方主动进攻敌方成员，attackType === 1） -->
+          <div v-show="modalTab === 'offense'">
             <div class="battle-records-tab">
               <!-- 进攻统计面板 -->
               <div class="personal-summary-grid">
@@ -1227,10 +1212,10 @@
                 <n-empty description="当前日期暂无进攻流水记录" size="small" />
               </div>
             </div>
-          </n-tab-pane>
+          </div>
 
-          <!-- 选项卡二：防守流水（敌方主动进攻我方成员，attackType === 0） -->
-          <n-tab-pane name="defense" tab="防守流水">
+          <!-- 防守流水（敌方主动进攻我方成员，attackType === 0） -->
+          <div v-show="modalTab === 'defense'">
             <div class="battle-records-tab">
               <!-- 防守统计面板 -->
               <div class="personal-summary-grid">
@@ -1333,8 +1318,8 @@
                 <n-empty description="当前日期暂无防守流水记录" size="small" />
               </div>
             </div>
-          </n-tab-pane>
-        </n-tabs>
+          </div>
+        </div>
       </div>
     </n-modal>
   </div>
@@ -1358,12 +1343,10 @@ import {
 import {
   RefreshOutline,
   CheckmarkCircleOutline,
-  ShieldOutline,
   CopyOutline,
   CalendarOutline,
   FlameOutline,
   TrophyOutline,
-  StatsChartOutline,
 } from "@vicons/ionicons5";
 import html2canvas from "html2canvas";
 import { useTokenStore } from "@/stores/tokenStore";
@@ -1556,6 +1539,13 @@ const selectedSide = ref<"own" | "opponent">("own");
 const activeViewTab = ref<
     "battleMap" | "todayDetails" | "weekRoster" | "lineupTable"
 >("battleMap");
+// 视图切换平铺按钮（name 与原 n-tabs 保持一致）
+const viewTabs = [
+  { name: "battleMap", label: "⚔️ 今日据点沙盘 (击破图表)" },
+  { name: "todayDetails", label: "🎯 今日公会对战详细 (催刀督战)" },
+  { name: "weekRoster", label: "📊 当周全员战绩 & 排位天梯" },
+  { name: "lineupTable", label: "🥋 详细武将布阵大表" },
+] as const;
 const mapFilter = ref<"all" | "alive" | "defeated">("all");
 const mapSort = ref<"slot" | "powerAsc" | "powerDesc">("slot");
 const mapSortOptions = [
@@ -1606,6 +1596,8 @@ const emptyHint = ref("暂无营地挑战对阵数据");
 const showDuelModal = ref(false);
 const targetPlayer = ref<any>(null);
 const modalLoading = ref(false);
+/** 战报弹窗内进攻/防守流水切换（原 n-tabs，现为平铺按钮） */
+const modalTab = ref<"offense" | "defense">("offense");
 const playerAttackRecords = ref<any[]>([]);
 const playerDefenseRecords = ref<any[]>([]);
 
@@ -3255,6 +3247,7 @@ const openDuelModal = async (player: any) => {
   targetPlayer.value = player;
   showDuelModal.value = true;
   modalLoading.value = true;
+  modalTab.value = "offense";
   playerAttackRecords.value = [];
   playerDefenseRecords.value = [];
 
@@ -4221,12 +4214,18 @@ onMounted(() => {
 
 /* ================= 4 大战术视图 Tab 与容器 ================= */
 .view-tabs-container {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
   margin-bottom: 16px;
 }
 
-.camp-main-tabs :deep(.n-tabs-rail) {
-  padding: 4px;
-  border-radius: 8px;
+.modal-sub-nav {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
 .tab-item-content {

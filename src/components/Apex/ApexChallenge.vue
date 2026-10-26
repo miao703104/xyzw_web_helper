@@ -119,18 +119,18 @@
 
     <!-- 子标签 -->
     <div v-if="roleInfo.apexRoleInfo && season > 0" class="main-content">
-      <NTabs
-        v-model:value="activeSubTab"
-        type="segment"
-        animated
-        size="small"
-        style="margin-bottom: 12px"
-      >
-        <NTabPane name="overview" tab="🏆 总览" />
-        <NTabPane name="schedule" tab="🗓 赛程" />
-        <NTabPane name="bet" tab="🎯 竞猜" />
-        <NTabPane name="vote" tab="📣 助威" />
-      </NTabs>
+      <!-- 平铺按钮切换（原 n-tabs segment 标签文字不渲染） -->
+      <div class="sub-nav-buttons">
+        <NButton
+          v-for="tab in apexSubTabs"
+          :key="tab.name"
+          size="small"
+          :type="activeSubTab === tab.name ? 'primary' : 'default'"
+          @click="activeSubTab = tab.name"
+        >
+          {{ tab.label }}
+        </NButton>
+      </div>
 
       <!-- ==================== 总览 ==================== -->
       <div v-show="activeSubTab === 'overview'" class="tab-content">
@@ -676,8 +676,6 @@ import {
   NSelect,
   NSpace,
   NSpin,
-  NTabPane,
-  NTabs,
   NTag,
   useMessage,
 } from "naive-ui";
@@ -799,6 +797,13 @@ const serverNowMs = computed(() => {
 // ==================== 响应式数据 ====================
 
 const activeSubTab = ref("overview");
+// 子导航平铺按钮（name 与原 n-tabs pane 一致）
+const apexSubTabs = [
+  { name: "overview", label: "🏆 总览" },
+  { name: "schedule", label: "🗓 赛程" },
+  { name: "bet", label: "🎯 竞猜" },
+  { name: "vote", label: "📣 助威" },
+];
 const loading = ref(false);
 const fetchingSchedule = ref(false);
 const hasAutoLoaded = ref(false);
@@ -2199,6 +2204,15 @@ watch(
 
 .tab-content {
   padding: 0 4px;
+}
+
+/* 子导航平铺按钮 */
+.sub-nav-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
 .match-card {
