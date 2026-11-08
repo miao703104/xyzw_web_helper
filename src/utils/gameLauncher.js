@@ -1,6 +1,8 @@
 import lz4 from "lz4js";
 
 export const MULTI_GAME_ACTIVE_LAUNCH_KEY = "multi-game_active_launch_v1";
+// tokenId -> scopeId 的持久化映射，保证同一账号跨次启动复用隔离存储（保留游戏参数记忆）。
+export const MULTI_GAME_SCOPE_REGISTRY_KEY = "multi-game_scope_registry_v1";
 
 const SCOPE_PATTERN = /^mg-[a-f0-9]{32}$/;
 const FAILURE_REASONS = new Set([
@@ -100,6 +102,51 @@ function storageKeys(storage) {
   return keys;
 }
 
+function readScopeRegistry(storage) {
+  try {
+    const parsed = JSON.parse(
+      storage.getItem(MULTI_GAME_SCOPE_REGISTRY_KEY) || "null",
+    );
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed) ||
+      Object.values(parsed).some(
+        (scopeId) => typeof scopeId !== "string" || !SCOPE_PATTERN.test(scopeId),
+      )
+    ) {
+      return {};
+    }
+    return { ...parsed };
+  } catch {
+    return {};
+  }
+}
+
+function writeScopeRegistry(storage, registry) {
+  try {
+    storage.setItem(
+      MULTI_GAME_SCOPE_REGISTRY_KEY,
+      JSON.stringify(registry),
+    );
+  } catch {
+    // 注册表持久化失败只影响记忆能力，不阻断启动流程。
+  }
+}
+
+function removeScopeEntries(storage, scopeId) {
+  const prefix = `multi-game:${scopeId}:`;
+  for (const key of storageKeys(storage)) {
+    if (key.startsWith(prefix)) {
+      try {
+        storage.removeItem(key);
+      } catch {
+        // Best-effort cleanup.
+      }
+    }
+  }
+}
+
 function isSession(value) {
   return Boolean(
     value &&
@@ -196,16 +243,9 @@ export function readActiveMultiGameLaunch(storage) {
   }
 }
 
-export function clearMultiGameLaunch({ localStorage, sessionStorage }) {
-  const previous = readActiveMultiGameLaunch(sessionStorage);
-  if (previous) {
-    for (const gameSession of previous.sessions) {
-      const prefix = `multi-game:${gameSession.scopeId}:`;
-      for (const key of storageKeys(localStorage)) {
-        if (key.startsWith(prefix)) localStorage.removeItem(key);
-      }
-    }
-  }
+export function clearMultiGameLaunch({ sessionStorage }) {
+  // 仅移除本次启动清单；各账号的隔离存储按注册表长期保留，
+  // 以便下次批量进入同一账号时恢复游戏参数等设置。
   sessionStorage.removeItem(MULTI_GAME_ACTIVE_LAUNCH_KEY);
 }
 
@@ -230,16 +270,8 @@ export function closeMultiGameSession({
     MULTI_GAME_ACTIVE_LAUNCH_KEY,
     JSON.stringify(updatedLaunch),
   );
-
-  const prefix = `multi-game:${target.scopeId}:`;
-  for (const key of storageKeys(localStorage)) {
-    if (!key.startsWith(prefix)) continue;
-    try {
-      localStorage.removeItem(key);
-    } catch {
-      // The persisted manifest remains authoritative even if cleanup is blocked.
-    }
-  }
+  // 该账号的隔离存储（游戏参数、脚本数据等）保留在 localStorage 中，
+  // 由账号与注册表的生命周期管理，关闭窗口不再清除记忆。
   return updatedLaunch;
 }
 
@@ -283,8 +315,12 @@ export async function prepareMultiGameLaunch({
   randomUUID = createCompatibleRandomUUID,
   now = () => Date.now(),
 }) {
-  clearMultiGameLaunch({ localStorage, sessionStorage });
+  clearMultiGameLaunch({ sessionStorage });
   const launchId = `launch-${uuidHex(randomUUID)}`;
+  const scopeRegistry = readScopeRegistry(localStorage);
+  const previousRegistry = { ...scopeRegistry };
+  const createdScopeIds = new Set();
+  const usedScopeIds = new Set();
   const prepared = await Promise.all(
     tokens.map(async (token) => {
       let buffer;
@@ -337,7 +373,14 @@ export async function prepareMultiGameLaunch({
       continue;
     }
 
-    const scopeId = `mg-${uuidHex(randomUUID)}`;
+    // 同一账号始终复用同一 scope，隔离存储跨次启动保留游戏参数记忆。
+    let scopeId = scopeRegistry[result.token.id];
+    if (!scopeId || usedScopeIds.has(scopeId)) {
+      scopeId = `mg-${uuidHex(randomUUID)}`;
+      scopeRegistry[result.token.id] = scopeId;
+      if (!createdScopeIds.has(scopeId)) createdScopeIds.add(scopeId);
+    }
+    usedScopeIds.add(scopeId);
     const order = sessions.length;
     const name = result.token.name || "Token";
     const prefix = `multi-game:${scopeId}:`;
@@ -378,6 +421,7 @@ export async function prepareMultiGameLaunch({
       attemptedLocalKeys.push(key);
       localStorage.setItem(key, value);
     }
+    writeScopeRegistry(localStorage, scopeRegistry);
     sessionStorage.setItem(MULTI_GAME_ACTIVE_LAUNCH_KEY, serializedLaunch);
   } catch (error) {
     for (const key of attemptedLocalKeys.reverse()) {
@@ -387,6 +431,12 @@ export async function prepareMultiGameLaunch({
         // Continue best-effort rollback for the remaining scoped keys.
       }
     }
+    // 写入失败时回收本次新建的 scope 并将注册表还原到启动前状态，
+    // 已有账号的记忆存储保持原样不受影响。
+    for (const scopeId of createdScopeIds) {
+      removeScopeEntries(localStorage, scopeId);
+    }
+    writeScopeRegistry(localStorage, previousRegistry);
     try {
       sessionStorage.removeItem(MULTI_GAME_ACTIVE_LAUNCH_KEY);
     } catch {
@@ -395,4 +445,37 @@ export async function prepareMultiGameLaunch({
     throw error;
   }
   return { launch, failures };
+}
+
+/**
+ * 删除账号时同步移除其隔离存储与注册表条目，避免残留垃圾数据。
+ */
+export function removeMultiGameScope({ tokenId, localStorage }) {
+  const registry = readScopeRegistry(localStorage);
+  if (!(tokenId in registry)) return false;
+  removeScopeEntries(localStorage, registry[tokenId]);
+  delete registry[tokenId];
+  writeScopeRegistry(localStorage, registry);
+  return true;
+}
+
+/**
+ * 清理注册表中已不在账号列表内的残留 scope（如在其他入口删除的账号）。
+ * 仅删除存储条目，注册表元数据体积很小且误删代价高，予以保留。
+ */
+export function pruneMultiGameScopes({ tokenIds, localStorage }) {
+  const owned = new Set(tokenIds);
+  const registry = readScopeRegistry(localStorage);
+  let removed = 0;
+  for (const [tokenId, scopeId] of Object.entries(registry)) {
+    if (owned.has(tokenId)) continue;
+    if (localStorage.getItem(`multi-game:${scopeId}:current_bin_id`) === null) {
+      continue;
+    }
+    removeScopeEntries(localStorage, scopeId);
+    delete registry[tokenId];
+    removed += 1;
+  }
+  if (removed > 0) writeScopeRegistry(localStorage, registry);
+  return removed;
 }

@@ -9,6 +9,7 @@ import { g_utils } from "@/utils/bonProtocol";
 
 import { gameLogger, tokenLogger, wsLogger } from "@/utils/logger";
 import { generateRandomSeed } from "@/utils/randomSeed";
+import { removeMultiGameScope } from "@/utils/gameLauncher";
 import {
   scheduleAuthUserRequest,
   setAuthUserRateLimiterCallback,
@@ -287,6 +288,13 @@ export const useTokenStore = defineStore("tokens", () => {
 
     // 同时删除IndexedDB中的数据
     await deleteArrayBuffer(tokenId);
+
+    // 同步清除批量多开的隔离存储（游戏参数记忆），避免残留垃圾数据
+    try {
+      removeMultiGameScope({ tokenId, localStorage: window.localStorage });
+    } catch (error) {
+      tokenLogger.warn(`清理多开隔离存储失败 [${tokenId}]:`, error);
+    }
 
     return true;
   };

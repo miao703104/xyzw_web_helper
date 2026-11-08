@@ -13,6 +13,14 @@
       >
         {{ skippedSummary }}
       </span>
+      <label class="toolbar-scale">
+        窗口缩放
+        <select v-model.number="panelScale" class="scale-select" title="按百分比缩放所有游戏窗口">
+          <option v-for="percent in SCALE_OPTIONS" :key="percent" :value="percent">
+            {{ percent }}%
+          </option>
+        </select>
+      </label>
       <span class="toolbar-warning">
         在窗口标题栏滚动可横向浏览；按住 Ctrl + 滚轮缩放页面，可同时查看更多账号
       </span>
@@ -46,6 +54,7 @@
       v-if="frames.length"
       ref="gameStrip"
       class="game-strip"
+      :style="stripStyle"
       @wheel="handleStripWheel"
     >
       <article
@@ -162,6 +171,7 @@ import {
   onUnmounted,
   reactive,
   ref,
+  watch,
 } from "vue";
 import { useRouter } from "vue-router";
 import {
@@ -174,6 +184,35 @@ import {
 
 const router = useRouter();
 const FRAME_LOAD_TIMEOUT_MS = 45_000;
+const PANEL_SCALE_KEY = "multi-game_panel_scale_v1";
+const DEFAULT_PANEL_SCALE = 100;
+const MIN_PANEL_SCALE = 50;
+const MAX_PANEL_SCALE = 200;
+const SCALE_OPTIONS = [
+  50, 60, 70, 80, 90, 100, 110, 120, 130, 150, 175, 200,
+];
+
+function readPanelScale() {
+  try {
+    const stored = Number(window.localStorage.getItem(PANEL_SCALE_KEY));
+    if (!Number.isFinite(stored)) return DEFAULT_PANEL_SCALE;
+    return Math.min(MAX_PANEL_SCALE, Math.max(MIN_PANEL_SCALE, stored));
+  } catch {
+    return DEFAULT_PANEL_SCALE;
+  }
+}
+
+const panelScale = ref(readPanelScale());
+watch(panelScale, (value) => {
+  try {
+    window.localStorage.setItem(PANEL_SCALE_KEY, String(value));
+  } catch {
+    // 存储不可用时仅本次会话生效。
+  }
+});
+const stripStyle = computed(() => ({
+  "--game-panel-scale": String(panelScale.value / 100),
+}));
 const launch = ref(readLaunchSafely());
 const gameStrip = ref(null);
 const movingFrame = ref(false);
@@ -507,6 +546,30 @@ onUnmounted(() => {
   font-size: 12px;
 }
 
+.toolbar-scale {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: #94a3b8;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.scale-select {
+  padding: 3px 6px;
+  border: 1px solid #475569;
+  border-radius: 6px;
+  color: #f8fafc;
+  background: #1e293b;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.scale-select:hover {
+  background: #334155;
+}
+
 .crash-help-trigger {
   flex: none;
   padding: 3px 7px;
@@ -550,7 +613,13 @@ onUnmounted(() => {
 
 .game-panel {
   box-sizing: border-box;
-  flex: 0 0 min(clamp(360px, 32vw, 480px), calc((100dvh - 112px) * 9 / 16));
+
+  /* 窗口宽度 = 基准宽度 × 缩放百分比；高度上限同步换算，保证缩放后仍不超出视口。 */
+  flex: 0 0
+    min(
+      calc(clamp(360px, 32vw, 480px) * var(--game-panel-scale, 1)),
+      calc((100dvh - 112px) * 9 / 16 / var(--game-panel-scale, 1))
+    );
   min-width: 0;
   height: auto;
   overflow: hidden;
