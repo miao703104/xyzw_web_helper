@@ -19,6 +19,9 @@
     "electron:build": "vite build && electron-builder --win portable",
     "electron:build:dir": "vite build && electron-builder --win --dir",
     "icon:build": "node scripts/build-icon.mjs",
+    "icons:pwa": "node scripts/build-pwa-icons.mjs",
+    "icons": "node scripts/build-pwa-icons.mjs",
+    "apk:sync": "node scripts/sync-apk-assets.mjs",
     "sync:enhancements": "node scripts/sync-enhancements.mjs"
   },
   "dependencies": {

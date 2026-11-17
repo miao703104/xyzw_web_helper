@@ -391,10 +391,13 @@
         changed = true;
       }
 
+      // 名称优先取记录自带备注（手机上号器 m.html 写在 metadata.name），
+      // 再退回主应用的 gameTokens 名称映射，最后才用 id 兜底
+      const metaName = record?.metadata?.name || "";
       if (!list.find((item) => item && item.id === id)) {
         list.push({
           id,
-          name: names.get(id) || id,
+          name: metaName || names.get(id) || id,
           byteLength: data.byteLength,
           size: formatSize(data.byteLength),
           order: list.length,

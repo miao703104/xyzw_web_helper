@@ -98,5 +98,34 @@
          否则 sh1.js 在 head 里渲染面板时 body 不存在会报 appendChild null，
          而先渲染后播种又会让面板显示空列表 -->
     <script src="./sh1-bridge.js?v=20260810140000" charset="utf-8"></script>
+
+    <!-- 手机上号器（m.html）进入时显示「返回上号器」悬浮按钮；普通进游戏不显示 -->
+    <script>
+      (function () {
+        if (!/[?&]from=m(?:&|$)/.test(location.search)) return;
+        var boot = function () {
+          var btn = document.createElement("button");
+          btn.id = "m-back-btn";
+          btn.type = "button";
+          btn.setAttribute("aria-label", "返回上号器");
+          btn.textContent = "←";
+          btn.style.cssText =
+            "position:fixed;left:10px;bottom:calc(12px + env(safe-area-inset-bottom));" +
+            "z-index:99999;width:38px;height:38px;border-radius:50%;padding:0;" +
+            "border:1px solid rgba(255,255,255,0.28);background:rgba(10,15,26,0.5);" +
+            "color:#fff;font-size:17px;line-height:1;cursor:pointer;" +
+            "-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);";
+          btn.addEventListener("click", function () {
+            location.href = "./m.html";
+          });
+          document.body.appendChild(btn);
+        };
+        if (document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", boot);
+        } else {
+          boot();
+        }
+      })();
+    </script>
   </body>
 </html>
