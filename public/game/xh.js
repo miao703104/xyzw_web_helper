@@ -1529,6 +1529,122 @@
       margin-bottom: 0;
     }
     
+    /* ── 脚本分类分组（可折叠） ─────────────────────────── */
+    .script-list-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    
+    .script-list-header h4 {
+      margin-bottom: 0;
+    }
+    
+    .script-groups-toggle {
+      flex-shrink: 0;
+      background: rgba(100, 116, 139, 0.08);
+      color: #64748b;
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-family: inherit;
+      line-height: 1.6;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      white-space: nowrap;
+    }
+    
+    .script-groups-toggle:hover {
+      background: rgba(100, 116, 139, 0.16);
+      color: #475569;
+      border-color: rgba(100, 116, 139, 0.5);
+    }
+    
+    .script-group {
+      margin-bottom: 10px;
+    }
+    
+    .script-group:last-child {
+      margin-bottom: 0;
+    }
+    
+    .script-group-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid rgba(203, 213, 225, 0.75);
+      border-radius: 8px;
+      background: linear-gradient(180deg, rgba(248, 250, 252, 0.95), rgba(241, 245, 249, 0.95));
+      cursor: pointer;
+      font-family: inherit;
+      text-align: left;
+      transition: all 0.2s ease;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+    }
+    
+    .script-group-header:hover {
+      border-color: rgba(148, 163, 184, 0.95);
+      background: rgba(241, 245, 249, 1);
+    }
+    
+    .script-group-arrow {
+      flex-shrink: 0;
+      width: 12px;
+      color: #94a3b8;
+      font-size: 10px;
+      line-height: 1;
+      transition: transform 0.2s ease;
+    }
+    
+    .script-group.collapsed .script-group-arrow {
+      transform: rotate(-90deg);
+    }
+    
+    .script-group-name {
+      flex: 1;
+      min-width: 0;
+      font-size: 13px;
+      font-weight: 600;
+      color: #334155;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    
+    .script-group-count {
+      flex-shrink: 0;
+      font-size: 11px;
+      color: #94a3b8;
+      letter-spacing: 0.2px;
+    }
+    
+    .script-group-count .on {
+      color: #38a169;
+      font-weight: 600;
+    }
+    
+    .script-group-body {
+      padding-top: 8px;
+    }
+    
+    .script-group-body:empty {
+      display: none;
+    }
+    
+    .script-group.collapsed .script-group-body {
+      display: none;
+    }
+    
+    .script-group-body .script-item:last-child {
+      margin-bottom: 0;
+    }
+    
     .script-info {
       display: flex;
       flex-direction: column;
@@ -1780,9 +1896,27 @@
       
       /* 移动端脚本列表优化 */
       .script-list {
-        max-height: 220px;
+        max-height: 260px;
         padding: 10px;
         background-color: rgba(255, 255, 255, 0.7);
+      }
+      
+      /* 移动端分类头收紧一点，避免分组多了列表太长 */
+      .script-group-header {
+        padding: 7px 9px;
+      }
+      
+      .script-group-name {
+        font-size: 12.5px;
+      }
+      
+      .script-group-count {
+        font-size: 10.5px;
+      }
+      
+      .script-groups-toggle {
+        padding: 2px 7px;
+        font-size: 10.5px;
       }
       
       .script-item {
@@ -2565,6 +2699,8 @@
         this.dragManager = null;
         this.iconCheckInterval = null;
         this.domObserver = null; // DOM变化观察器
+        // 已折叠的脚本分类（持久化到 localStorage['scriptGroupsCollapsed']）
+        this.groupCollapsed = this.loadGroupCollapsed();
         this.init();
       }
       
@@ -2650,7 +2786,10 @@
               <button id="import-script-btn">选择脚本文件</button>
             </div>
             <div class="script-list-section">
-              <h4>已导入脚本</h4>
+              <div class="script-list-header">
+                <h4>已导入脚本</h4>
+                <button id="script-groups-toggle" class="script-groups-toggle">全部收起</button>
+              </div>
               <div id="script-list" class="script-list"></div>
             </div>
             <div id="script-message" class="script-message"></div>
@@ -2741,6 +2880,20 @@
         document.getElementById('import-script-btn').addEventListener('click', () => {
           this.openFileSelect();
         });
+        
+        // 分类全部展开 / 全部收起
+        const groupsToggle = document.getElementById('script-groups-toggle');
+        if (groupsToggle) {
+          groupsToggle.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.toggleAllGroups();
+          });
+          groupsToggle.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.toggleAllGroups();
+          });
+        }
         
         this.bindPanelHeaderCloseEvent();
         
@@ -3492,23 +3645,87 @@
         console.log(`%c[停止脚本] 脚本已完全停止: ${script.name}`, 'color: #38a169; font-weight: bold;');
       }
       
-      renderScriptList() {
-        const scriptList = document.getElementById('script-list');
-        scriptList.innerHTML = '';
-        
-        if (this.scripts.length === 0) {
-          scriptList.innerHTML = '<p style="text-align: center; color: #999; padding: 20px;">暂无导入的脚本</p>';
-          return;
+      // 脚本分类：缺省归入「其他」
+      getScriptCategory(script) {
+        const c = script && script.category;
+        return typeof c === 'string' && c.trim() ? c.trim() : '其他';
+      }
+      
+      // 分类排序：优先用 manifest 声明的顺序（registry 注入），未声明的排在后面
+      sortCategories(names) {
+        const fallback = ['盐场', '日常与挑战', '十殿', '消耗活动', '蟠桃园', '战斗模拟', '界面与工具'];
+        const order = (Array.isArray(this.enhancementCategories) && this.enhancementCategories.length)
+          ? this.enhancementCategories
+          : fallback;
+        const rank = (name) => {
+          if (name === '其他') return 9000;
+          const i = order.indexOf(name);
+          return i === -1 ? 9001 : i;
+        };
+        return names.slice().sort((a, b) => {
+          const ra = rank(a);
+          const rb = rank(b);
+          if (ra !== rb) return ra - rb;
+          return String(a).localeCompare(String(b), 'zh-Hans-CN');
+        });
+      }
+      
+      // 折叠状态持久化（key: scriptGroupsCollapsed，值为已折叠的分类名数组）
+      loadGroupCollapsed() {
+        try {
+          const raw = localStorage.getItem('scriptGroupsCollapsed');
+          const arr = raw ? JSON.parse(raw) : [];
+          return new Set(Array.isArray(arr) ? arr : []);
+        } catch (e) {
+          return new Set();
         }
+      }
+      
+      saveGroupCollapsed() {
+        try {
+          localStorage.setItem('scriptGroupsCollapsed', JSON.stringify([...this.groupCollapsed]));
+        } catch (e) {}
+      }
+      
+      toggleGroup(name) {
+        if (!name) return;
+        if (this.groupCollapsed.has(name)) this.groupCollapsed.delete(name);
+        else this.groupCollapsed.add(name);
+        this.saveGroupCollapsed();
+        this.renderScriptList();
+      }
+      
+      // 有折叠 → 全部展开；全展开 → 全部收起
+      toggleAllGroups() {
+        const names = [...new Set(this.scripts.map(s => this.getScriptCategory(s)))];
+        const hasCollapsed = names.some(n => this.groupCollapsed.has(n));
+        names.forEach(n => {
+          if (hasCollapsed) this.groupCollapsed.delete(n);
+          else this.groupCollapsed.add(n);
+        });
+        this.saveGroupCollapsed();
+        this.renderScriptList();
+      }
+      
+      escapeHtml(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+      
+      // 单个脚本项（从原 renderScriptList 抽出，供各分组复用）
+      createScriptItem(script) {
+        const scriptItem = document.createElement('div');
+        scriptItem.className = 'script-item';
+        scriptItem.dataset.id = script.id;
         
-        this.scripts.forEach(script => {
-          const scriptItem = document.createElement('div');
-          scriptItem.className = 'script-item';
-          
-          scriptItem.innerHTML = `
+        scriptItem.innerHTML = `
             <div class="script-info">
               <div class="script-header">
-                <div class="script-name">${script.name}</div>
+                <div class="script-name">${this.escapeHtml(script.name)}</div>
                 <div class="script-controls">
                   <button class="script-icon-toggle ${script.iconHidden ? 'hidden' : ''}" data-id="${script.id}" title="${script.iconHidden ? '点击显示图标' : '点击隐藏图标'}">
                     ${script.iconHidden ? '显现' : '隐藏'}
@@ -3519,94 +3736,159 @@
                   <button class="script-delete" data-id="${script.id}">删除</button>
                 </div>
               </div>
-              <div class="script-description">${script.description || '无描述'}</div>
+              <div class="script-description">${this.escapeHtml(script.description || '无描述')}</div>
             </div>
           `;
-          
-          scriptItem.querySelector('.script-icon-toggle').addEventListener('click', (e) => {
-            e.stopPropagation(); // 防止事件冒泡
-            this.toggleScriptIcon(script.id);
-          });
-          
-          // 手机端触摸事件支持
-          scriptItem.querySelector('.script-icon-toggle').addEventListener('touchend', (e) => {
-            e.preventDefault(); // 防止默认行为
-            e.stopPropagation(); // 防止事件冒泡
-            this.toggleScriptIcon(script.id);
-          });
-          
-          scriptItem.querySelector('.script-toggle').addEventListener('click', (e) => {
-            e.stopPropagation();
-            this.toggleScript(script.id);
-          });
-          
-          scriptItem.querySelector('.script-toggle').addEventListener('touchend', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            this.toggleScript(script.id);
-          });
-          
-          scriptItem.querySelector('.script-delete').addEventListener('click', (e) => {
-            e.stopPropagation();
-            this.showConfirm(`确定要删除脚本 "${script.name}" 吗？`, () => {
-              this.deleteScript(script.id);
-            });
-          });
-          
-          scriptItem.querySelector('.script-delete').addEventListener('touchend', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            this.showConfirm(`确定要删除脚本 "${script.name}" 吗？`, () => {
-              this.deleteScript(script.id);
-            });
-          });
-          
-          scriptList.appendChild(scriptItem);
+        
+        scriptItem.querySelector('.script-icon-toggle').addEventListener('click', (e) => {
+          e.stopPropagation(); // 防止事件冒泡
+          this.toggleScriptIcon(script.id);
         });
         
-        // 添加批量操作按钮
-        if (this.scripts.length > 0) {
-          const batchSection = document.createElement('div');
-          batchSection.className = 'batch-toggle-section';
+        // 手机端触摸事件支持
+        scriptItem.querySelector('.script-icon-toggle').addEventListener('touchend', (e) => {
+          e.preventDefault(); // 防止默认行为
+          e.stopPropagation(); // 防止事件冒泡
+          this.toggleScriptIcon(script.id);
+        });
+        
+        scriptItem.querySelector('.script-toggle').addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.toggleScript(script.id);
+        });
+        
+        scriptItem.querySelector('.script-toggle').addEventListener('touchend', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.toggleScript(script.id);
+        });
+        
+        scriptItem.querySelector('.script-delete').addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.showConfirm(`确定要删除脚本 "${script.name}" 吗？`, () => {
+            this.deleteScript(script.id);
+          });
+        });
+        
+        scriptItem.querySelector('.script-delete').addEventListener('touchend', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.showConfirm(`确定要删除脚本 "${script.name}" 吗？`, () => {
+            this.deleteScript(script.id);
+          });
+        });
+        
+        return scriptItem;
+      }
+      
+      renderScriptList() {
+        const scriptList = document.getElementById('script-list');
+        if (!scriptList) return;
+        const prevScrollTop = scriptList.scrollTop || 0; // 重渲染后保持滚动位置
+        scriptList.innerHTML = '';
+        
+        if (!this.groupCollapsed) this.groupCollapsed = this.loadGroupCollapsed();
+        
+        if (this.scripts.length === 0) {
+          scriptList.innerHTML = '<p style="text-align: center; color: #999; padding: 20px;">暂无导入的脚本</p>';
+          const emptyToggle = document.getElementById('script-groups-toggle');
+          if (emptyToggle) emptyToggle.style.display = 'none';
+          return;
+        }
+        
+        // 1. 按分类归组（保持 manifest 声明顺序）
+        const groups = new Map();
+        this.scripts.forEach(script => {
+          const key = this.getScriptCategory(script);
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(script);
+        });
+        
+        const groupNames = this.sortCategories([...groups.keys()]);
+        
+        // 2. 每个分类一个可折叠区块
+        groupNames.forEach(name => {
+          const items = groups.get(name);
+          const runningCount = items.filter(s => s.enabled).length;
+          const collapsed = this.groupCollapsed.has(name);
           
-          const allHidden = this.scripts.every(s => s.iconHidden);
-          const someHidden = this.scripts.some(s => s.iconHidden);
+          const groupEl = document.createElement('div');
+          groupEl.className = 'script-group' + (collapsed ? ' collapsed' : '');
+          groupEl.dataset.group = name;
           
-          batchSection.innerHTML = `
+          const header = document.createElement('button');
+          header.type = 'button';
+          header.className = 'script-group-header';
+          header.dataset.group = name;
+          header.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+          header.innerHTML = `
+            <span class="script-group-arrow">▾</span>
+            <span class="script-group-name">${this.escapeHtml(name)}</span>
+            <span class="script-group-count">${items.length} 个${runningCount ? ` · <span class="on">${runningCount} 运行中</span>` : ''}</span>
+          `;
+          
+          const handleGroupToggle = (e) => {
+            if (e) {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+            this.toggleGroup(name);
+          };
+          header.addEventListener('click', handleGroupToggle);
+          // 手机端：touchend 里阻止默认行为，避免再补发一次 click
+          header.addEventListener('touchend', handleGroupToggle);
+          
+          const body = document.createElement('div');
+          body.className = 'script-group-body';
+          items.forEach(script => body.appendChild(this.createScriptItem(script)));
+          
+          groupEl.appendChild(header);
+          groupEl.appendChild(body);
+          scriptList.appendChild(groupEl);
+        });
+        
+        // 3. 顶部「全部展开 / 全部收起」按钮文案随状态切换
+        const groupsToggle = document.getElementById('script-groups-toggle');
+        if (groupsToggle) {
+          groupsToggle.style.display = '';
+          const anyCollapsed = groupNames.some(n => this.groupCollapsed.has(n));
+          groupsToggle.textContent = anyCollapsed ? '全部展开' : '全部收起';
+        }
+        
+        // 4. 添加批量操作按钮
+        const batchSection = document.createElement('div');
+        batchSection.className = 'batch-toggle-section';
+        
+        const allHidden = this.scripts.every(s => s.iconHidden);
+        
+        batchSection.innerHTML = `
             <button id="batch-hide-btn" class="batch-toggle-btn">
               ${allHidden ? '显示所有图标' : '隐藏所有图标'}
             </button>
           `;
-          
-          scriptList.appendChild(batchSection);
-          
-          const batchBtn = batchSection.querySelector('#batch-hide-btn');
-          batchBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const shouldHide = !allHidden;
-            this.scripts.forEach(script => {
-              if (script.iconHidden !== shouldHide) {
-                this.toggleScriptIcon(script.id, true);
-              }
-            });
-            this.renderScriptList();
-            this.showMessage(shouldHide ? '已隐藏所有脚本图标' : '已显示所有脚本图标', 'success');
-          });
-          
-          // 手机端触摸事件支持
-          batchBtn.addEventListener('touchend', (e) => {
+        
+        scriptList.appendChild(batchSection);
+        
+        const batchBtn = batchSection.querySelector('#batch-hide-btn');
+        const handleBatchToggle = (e) => {
+          if (e) {
             e.preventDefault();
             e.stopPropagation();
-            const shouldHide = !allHidden;
-            this.scripts.forEach(script => {
-              if (script.iconHidden !== shouldHide) {
-                this.toggleScriptIcon(script.id, true);
-              }
-            });
-            this.renderScriptList();
-            this.showMessage(shouldHide ? '已隐藏所有脚本图标' : '已显示所有脚本图标', 'success');
+          }
+          const shouldHide = !allHidden;
+          this.scripts.forEach(script => {
+            if (script.iconHidden !== shouldHide) {
+              this.toggleScriptIcon(script.id, true);
+            }
           });
-        }
+          this.renderScriptList();
+          this.showMessage(shouldHide ? '已隐藏所有脚本图标' : '已显示所有脚本图标', 'success');
+        };
+        batchBtn.addEventListener('click', handleBatchToggle);
+        // 手机端触摸事件支持
+        batchBtn.addEventListener('touchend', handleBatchToggle);
+        
+        scriptList.scrollTop = prevScrollTop;
       }
       
       // 保存脚本（使用 localStorage 分块存储）
