@@ -1,8 +1,8 @@
 {
   "name": "xyzw-token-manager",
-  "version": "2.0.0",
+  "version": "1.0.0",
   "type": "module",
-  "description": "XYZW游戏Token管理器 - 支持Base64导入和WebSocket连接管理",
+  "description": "管理器",
   "main": "electron/main.cjs",
   "scripts": {
     "testr": "node ./test/roleToken.js",
@@ -87,6 +87,7 @@
     "asar": true,
     "compression": "normal",
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "portable",
@@ -110,7 +111,7 @@
     "xyzw",
     "frontend"
   ],
-  "author": "XYZW Team",
+  "author": "TCHY",
   "license": "CC-BY-NC-SA-4.0",
   "packageManager": "pnpm@10.19.0"
 }
