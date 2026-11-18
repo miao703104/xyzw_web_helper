@@ -16,6 +16,8 @@
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <!-- px → lx 转换需要 lz4，沿用游戏包里的同一份实现 -->
     <script src="./assets/lz4.js?v=20260810140000"></script>
+    <script src="./assets/packet-codec.js"></script>
+    <script src="./assets/lx-cipher.js"></script>
     <style>
       * {
         box-sizing: border-box;
@@ -327,7 +329,8 @@
       <div class="list" id="list"></div>
 
       <div class="footer">
-        <button class="btn-ghost" id="btnImport">导入 BIN 文件</button>
+        <button class="btn-ghost" id="btnImport">导入 BIN</button>
+        <button class="btn-ghost" id="btnMultiRole">BIN 多角色</button>
       </div>
 
       <div class="hint" id="hint">
@@ -336,6 +339,7 @@
       </div>
 
       <input type="file" id="fileInput" accept="*/*" multiple class="hidden" />
+      <input type="file" id="fileInputMulti" accept="*/*" class="hidden" />
     </div>
 
     <div id="toast"></div>
@@ -939,12 +943,203 @@
             });
         }
 
+        // ---------- BIN 多角色（复用游戏内置 BON + lx 加解密） ----------
+        function toArrayBuffer(u8) {
+          return u8.slice().buffer;
+        }
+
+        function bonDecryptForParse(buf) {
+          var u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+          if (u8.length > 4 && u8[0] === 0x70 && u8[1] === 0x6c) {
+            // "pl" = lx
+            if (window.XXL && typeof window.XXL.decryptLX === "function") {
+              return window.XXL.decryptLX(u8);
+            }
+            return u8;
+          }
+          if (u8.length > 4 && u8[0] === 0x70 && u8[1] === 0x78) {
+            // "px" = x
+            return xDecrypt(u8);
+          }
+          return u8;
+        }
+
+        function parseBinPayload(buf) {
+          var BON = window.BON;
+          if (!BON || typeof BON.decode !== "function") {
+            throw new Error("BON 编解码未加载");
+          }
+          var plain = bonDecryptForParse(buf);
+          var raw = BON.decode(plain);
+          if (raw && raw.body !== undefined && raw.body !== null) {
+            return BON.decode(raw.body);
+          }
+          return raw;
+        }
+
+        function buildRoleBin(payload, serverId) {
+          var BON = window.BON;
+          var lx = window.XXL;
+          if (!BON || typeof BON.encode !== "function") {
+            throw new Error("BON 编解码未加载");
+          }
+          if (!lx || typeof lx.encryptLX !== "function") {
+            throw new Error("lx 加解密未加载");
+          }
+          var merged = {};
+          for (var k in payload) {
+            if (Object.prototype.hasOwnProperty.call(payload, k)) {
+              merged[k] = payload[k];
+            }
+          }
+          merged.serverId = Number(serverId);
+          var enc = lx.encryptLX(BON.encode(merged));
+          return enc instanceof Uint8Array ? enc : new Uint8Array(enc);
+        }
+
+        function postBin(url, buf, seq) {
+          return new Promise(function (resolve, reject) {
+            var xhr = new XMLHttpRequest();
+            xhr.open("POST", url + "?_seq=" + seq, true);
+            xhr.responseType = "arraybuffer";
+            xhr.setRequestHeader("Content-Type", "application/octet-stream");
+            xhr.onload = function () {
+              if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response);
+              else reject(new Error("服务器返回 " + xhr.status));
+            };
+            xhr.onerror = function () {
+              reject(new Error("网络请求失败"));
+            };
+            xhr.send(buf);
+          });
+        }
+
+        function getServerList(buf) {
+          return postBin(
+            "https://xxz-xyzw.hortorgames.com/login/serverlist",
+            buf,
+            3,
+          ).then(function (res) {
+            var data = parseBinPayload(res);
+            return (data && data.roles) || {};
+          });
+        }
+
+        function importMultiRole(fileList) {
+          var files = Array.prototype.slice.call(fileList || []).filter(function (f) {
+            return f && f.size > 4;
+          });
+          if (!files.length) {
+            toast("没有可用的 BIN 文件", true);
+            return;
+          }
+          state.busy = true;
+          render();
+          var file = files[0];
+          file
+            .arrayBuffer()
+            .then(function (buffer) {
+              var payload = parseBinPayload(buffer);
+              return getServerList(buffer).then(function (roles) {
+                return { payload: payload, roles: roles };
+              });
+            })
+            .then(function (res) {
+              var roleArr = [];
+              var roles = res.roles || {};
+              if (Array.isArray(roles)) {
+                roleArr = roles.map(function (r) {
+                  return {
+                    serverId: r && r.serverId,
+                    name: (r && (r.name || r.roleName || r.nickName)) || "未命名角色",
+                    roleId: (r && r.roleId) || "",
+                  };
+                });
+              } else {
+                roleArr = Object.keys(roles).map(function (sid) {
+                  var r = roles[sid] || {};
+                  return {
+                    serverId: r.serverId !== undefined ? r.serverId : sid,
+                    name: r.name || r.roleName || r.nickName || "未命名角色",
+                    roleId: r.roleId || "",
+                  };
+                });
+              }
+              roleArr = roleArr.filter(function (r) {
+                return r.serverId !== undefined && r.serverId !== null && r.serverId !== "";
+              });
+              if (!roleArr.length) {
+                throw new Error("未解析到角色，请确认 BIN 文件是否正确");
+              }
+
+              var baseName = file.name.replace(/\.(bin|dat|txt)$/i, "") || file.name;
+              var chain = Promise.resolve();
+              var okCount = 0;
+              var failNames = [];
+              roleArr.forEach(function (role) {
+                chain = chain.then(function () {
+                  try {
+                    var roleBin = buildRoleBin(res.payload, role.serverId);
+                    var name = baseName + "-" + role.name;
+                    var bytes = roleBin.slice();
+                    return hashId(bytes).then(function (id) {
+                      var now = new Date();
+                      return dbPut({
+                        id: id,
+                        data: toArrayBuffer(roleBin),
+                        createdAt: now,
+                        updatedAt: now,
+                        metadata: { name: name, format: "lx", source: "mobile-multi-role" },
+                      }).then(function () {
+                        upsertBinListEntry(id, name, roleBin.length);
+                        okCount += 1;
+                        if (!state.currentId) {
+                          state.currentId = id;
+                          localStorage.setItem(LS_CURRENT, id);
+                        }
+                      });
+                    });
+                  } catch (e) {
+                    console.warn("[m] 多角色导入失败:", role.name, e);
+                    failNames.push(role.name);
+                    return Promise.resolve();
+                  }
+                });
+              });
+
+              return chain.then(function () {
+                state.busy = false;
+                return refresh().then(function () {
+                  if (okCount && !failNames.length) {
+                    toast("已导入 " + okCount + " 个角色");
+                  } else if (okCount) {
+                    toast("成功 " + okCount + " 个，失败：" + failNames.join("、"), true);
+                  } else {
+                    toast("导入失败：" + failNames.join("、"), true);
+                  }
+                });
+              });
+            })
+            .catch(function (err) {
+              state.busy = false;
+              render();
+              toast("多角色导入失败：" + (err && err.message ? err.message : err), true);
+            });
+        }
+
         // ---------- 绑定 ----------
         $("btnImport").addEventListener("click", function () {
           $("fileInput").click();
         });
         $("fileInput").addEventListener("change", function (e) {
           importFiles(e.target.files);
+          e.target.value = "";
+        });
+        $("btnMultiRole").addEventListener("click", function () {
+          $("fileInputMulti").click();
+        });
+        $("fileInputMulti").addEventListener("change", function (e) {
+          importMultiRole(e.target.files);
           e.target.value = "";
         });
         $("btnEnter").addEventListener("click", function () {

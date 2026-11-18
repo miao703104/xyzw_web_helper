@@ -3733,7 +3733,6 @@
                   <button class="script-toggle ${script.enabled ? '' : 'off'}" data-id="${script.id}">
                     ${script.enabled ? '运行中' : '已停止'}
                   </button>
-                  <button class="script-delete" data-id="${script.id}">删除</button>
                 </div>
               </div>
               <div class="script-description">${this.escapeHtml(script.description || '无描述')}</div>
@@ -3761,21 +3760,6 @@
           e.preventDefault();
           e.stopPropagation();
           this.toggleScript(script.id);
-        });
-        
-        scriptItem.querySelector('.script-delete').addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.showConfirm(`确定要删除脚本 "${script.name}" 吗？`, () => {
-            this.deleteScript(script.id);
-          });
-        });
-        
-        scriptItem.querySelector('.script-delete').addEventListener('touchend', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          this.showConfirm(`确定要删除脚本 "${script.name}" 吗？`, () => {
-            this.deleteScript(script.id);
-          });
         });
         
         return scriptItem;
