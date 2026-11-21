@@ -18,31 +18,6 @@ const taskLabels = {
   13: "竞技场战斗",
   14: "收获盐罐",
 };
-// 辅助函数
-const pickArenaTargetId = (targets) => {
-  if (!targets) return null;
-
-  // Handle if targets is an array directly
-  if (Array.isArray(targets)) {
-    const candidate = targets[0];
-    return candidate?.roleId || candidate?.id || candidate?.targetId;
-  }
-
-  const candidate =
-    targets?.rankList?.[0] ||
-    targets?.roleList?.[0] ||
-    targets?.targets?.[0] ||
-    targets?.targetList?.[0] ||
-    targets?.list?.[0];
-
-  if (candidate) {
-    if (candidate.roleId) return candidate.roleId;
-    if (candidate.id) return candidate.id;
-    if (candidate.targetId) return candidate.targetId;
-  }
-
-  return targets?.roleId || targets?.id || targets?.targetId;
-};
 
 const getTodayBossId = (dailyTime) => {
   const DAY_BOSS_MAP = [9904, 9905, 9901, 9902, 9903, 9904, 9905]; // 周日~周六
@@ -153,7 +128,6 @@ export class DailyTaskRunner {
       this.log(
         `当前阵容: ${currentFormation}, 目标阵容: ${targetFormation}，开始切换...`,
       );
-      // A lost acknowledgement can still follow a server-side switch.
       this.formationChanged = true;
       await this.executeGameCommand(
         tokenId,
@@ -318,18 +292,30 @@ export class DailyTaskRunner {
 
     this.log("开始执行每日任务补差");
 
-    // A reached target is completed even when its points are not yet claimed.
     const isTaskCompleted = (condition) =>
       this.getTaskState(condition).remaining === 0;
     const statistics = roleData.statistics ?? {};
     const statisticsTime = roleData.statisticsTime ?? {};
-    // Server dailyTime defines the reset boundary; browser dates are not completion evidence.
     const isTodayAvailable = (stamp) =>
       !Number.isFinite(stamp) || stamp < roleData.dailyTask.dailyTime;
 
+    /**
+     * 官方字段 area:arena:last 记录今日竞技场战斗次数，上限 3 次。
+     * @param {object} [role]
+     * @returns {number} 剩余免费次数
+     */
+    const getArenaRemainingFree = (role = this.roleData) => {
+      const statKey = "area:arena:last";
+      const statsTime = role.statisticsTime?.[statKey] ?? 0;
+      const isToday =
+        Number.isFinite(statsTime) &&
+        statsTime >= (role.dailyTask?.dailyTime || 0);
+      const usedToday = isToday ? Number(role.statistics?.[statKey]) || 0 : 0;
+      return Math.max(0, 3 - usedToday);
+    };
+
     const taskList = [];
 
-    // 1. 基础任务
     if (!isTaskCompleted(2)) {
       taskList.push({
         name: "分享一次游戏",
@@ -433,7 +419,6 @@ export class DailyTaskRunner {
       }
     }
 
-    // Help slots can be empty even after the daily goal and its points were claimed.
     if (settings.claimHangUp) {
       taskList.push({
         name: "按服务器槽位补足挂机加钟",
@@ -518,19 +503,20 @@ export class DailyTaskRunner {
       });
     }
 
-    // 2. 竞技场
-    if (!isTaskCompleted(13) && settings.arenaEnable) {
+    if (
+      settings.arenaEnable &&
+      (getArenaRemainingFree() > 0 || !isTaskCompleted(13))
+    ) {
       taskList.push({
-        name: "竞技场战斗",
-        condition: 13,
+        name: "竞技场免费挑战",
         execute: async () => {
-          this.log("开始竞技场战斗流程");
+          this.log("开始竞技场免费战斗流程");
           const hour = new Date().getHours();
-          if (hour < 6) {
+          if (!settings.ignoreTimeCheck && hour < 6) {
             this.log("当前时间未到6点，跳过竞技场战斗", "warning");
             return false;
           }
-          if (hour > 22) {
+          if (!settings.ignoreTimeCheck && hour > 22) {
             this.log("当前时间已过22点，跳过竞技场战斗", "warning");
             return false;
           }
@@ -540,46 +526,63 @@ export class DailyTaskRunner {
             settings.arenaFormation,
             "竞技场阵容",
           );
-          await this.executeGameCommand(
-            tokenId,
-            "arena_startarea",
-            {},
-            "开始竞技场",
-          );
+          try {
+            await this.executeGameCommand(
+              tokenId,
+              "arena_startarea",
+              {},
+              "开始竞技场",
+            );
+          } catch (e) {
+            this.log(`进入竞技场提示: ${e.message}`, "info");
+          }
 
-          const arenaAttempts = Math.min(3, this.getTaskState(13).remaining);
-          for (let i = 1; i <= arenaAttempts; i++) {
-            this.log(`竞技场战斗 ${i}/${arenaAttempts}`);
+          let battleCount = 0;
+          const maxSafetyLimit = 5;
+          while (
+            (getArenaRemainingFree() > 0 || !isTaskCompleted(13)) &&
+            battleCount < maxSafetyLimit
+          ) {
+            const leftFree = getArenaRemainingFree();
+            battleCount++;
+            this.log(
+              `竞技场战斗 第${battleCount}场 (当前剩余免费: ${leftFree}次)`,
+            );
+
             const targets = await this.executeGameCommand(
               tokenId,
               "arena_getareatarget",
               {},
-              `获取竞技场目标${i}`,
+              `获取竞技场目标${battleCount}`,
             );
 
-            const targetId = pickArenaTargetId(targets);
+            const targetId = targets?.roleList?.[0]?.roleId;
             if (targetId) {
               await this.executeGameCommand(
                 tokenId,
                 "fight_startareaarena",
                 { targetId },
-                `竞技场战斗${i}`,
+                `竞技场战斗第${battleCount}场`,
                 10000,
               );
             } else {
               this.log(
-                `竞技场战斗${i} - 未找到目标: ${JSON.stringify(targets)}`,
+                `竞技场战斗第${battleCount}场 - 未找到可用目标: ${JSON.stringify(targets)}`,
                 "warning",
               );
               return false;
             }
+
+            await this.refreshServerRole(tokenId);
             await this.sleep(1000);
           }
+
+          this.log(`竞技场战斗流程结束，共执行 ${battleCount} 场`);
+          return true;
         },
       });
     }
 
-    // 3. BOSS
     if (settings.bossTimes > 0) {
       let alreadyLegionBoss = statistics["legion:boss"] ?? 0;
       if (isTodayAvailable(statisticsTime["legion:boss"])) {
@@ -642,7 +645,6 @@ export class DailyTaskRunner {
       });
     }
 
-    // 4. 固定奖励
     const fixedRewards = [
       ...(Object.values(roleData.signInReward ?? {}).some(
         (stamp) => !isTodayAvailable(stamp),
@@ -724,7 +726,6 @@ export class DailyTaskRunner {
       });
     }
 
-    // 5. 免费活动
     if (isTodayAvailable(statistics["artifact:normal:lottery:time"])) {
       for (let i = 0; i < 3; i++) {
         taskList.push({
@@ -774,7 +775,6 @@ export class DailyTaskRunner {
       });
     }
 
-    // 6. 黑市
     if (!isTaskCompleted(12) && settings.blackMarketPurchase) {
       taskList.push({
         name: "黑市购买1次物品",
@@ -789,7 +789,6 @@ export class DailyTaskRunner {
       });
     }
 
-    // 咸王梦境
     const mengyandayOfWeek = new Date(
       (roleData.dailyTask.dailyTime + 8 * 60 * 60) * 1000,
     ).getUTCDay();
@@ -807,7 +806,6 @@ export class DailyTaskRunner {
       });
     }
 
-    // 深海灯神
     if (
       mengyandayOfWeek === 1 &&
       isTodayAvailable(statisticsTime[`genie:daily:free:5`])
@@ -824,7 +822,6 @@ export class DailyTaskRunner {
       });
     }
 
-    // Task IDs are mapped by the official config, not by completion-condition IDs.
     for (const definition of this.taskConfig.tasks) {
       taskList.push({
         name: `领取任务积分${definition.id}`,
@@ -932,7 +929,6 @@ export class DailyTaskRunner {
           summary.failed++;
           if (this.activeCondition === undefined) supplementalIncomplete++;
           this.log(`任务执行失败: ${task.name} - ${error.message}`, "error");
-          // Match the original runner: a business rejection fails this step only.
           if (
             !error.serverStateUnavailable &&
             /服务器错误:\s*\d+/.test(error.message || "") &&

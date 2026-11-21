@@ -38,7 +38,7 @@ const formatBodyForLog = (body) => {
 /**
  * 命令注册器：保存每个 cmd 的默认体，发送时与 params 合并
  */
-export class CommandRegistry {
+class CommandRegistry {
   constructor(encoder, enc, hint) {
     this.encoder = encoder;
     this.enc = enc;
@@ -77,10 +77,8 @@ export class CommandRegistry {
   /** 生成最终可发送的二进制 */
   encodePacket(raw) {
     if (this.encoder?.encode && this.enc) {
-      // 使用加密编码
       return this.encoder.encode(raw, this.enc);
     } else {
-      // 降级到JSON字符串
       return JSON.stringify(raw);
     }
   }
@@ -94,12 +92,18 @@ export class CommandRegistry {
 }
 
 /** 预注册游戏命令 */
-export function registerDefaultCommands(reg) {
+function registerDefaultCommands(reg) {
   const registry = reg
     .registerHeartbeat()
-    //盐场-获取战场信息
     .register("war_getbattlefieldinfo")
-    .register("war_enterbattlefield");
+    .register("war_enterbattlefield")
+    .register("war_startbattle")
+    .register("war_startattackbuilding")
+    .register("war_startmarch")
+    .register("war_setbattleteam")
+    .register("war_suicide")
+    .register("war_speedup")
+    .register("war_getteaminfo");
 
   return registry;
 }
@@ -129,6 +133,7 @@ export class XyzwLegionWarWebSocketClient {
 
     this.dialogStatus = false;
     this.messageListener = null;
+    this._pushWaiters = []; // 等待指定命令推送的私有等待队列（盐场阵容功能使用）
     this.showMsg = false;
     this.connected = false;
     this.isReconnecting = false; // 重连状态标志
@@ -138,9 +143,6 @@ export class XyzwLegionWarWebSocketClient {
       new CommandRegistry(this.utils, this.enc, this.hint),
     );
 
-    // WebSocket客户端初始化
-
-    // 状态回调
     this.onConnect = null;
     this.onDisconnect = null;
     this.onError = null;
@@ -165,9 +167,7 @@ export class XyzwLegionWarWebSocketClient {
       if (this.socket !== socket) return;
       wsLogger.info("连接成功");
       this.connected = true;
-      // 启动心跳机制
       this._setupHeartbeat();
-      // 启动消息队列处理
       this._processQueueLoop();
       if (this.onConnect) this.onConnect();
     };
@@ -179,15 +179,10 @@ export class XyzwLegionWarWebSocketClient {
         if (typeof evt.data === "string") {
           packet = JSON.parse(evt.data);
         } else if (evt.data instanceof ArrayBuffer) {
-          // 二进制数据需要自动检测并解码
           packet = this.utils?.parse
             ? this.utils.parse(evt.data, "auto", true)
             : evt.data;
-
-          // 移除特定命令的控制台直出日志，统一用 wsLogger/gameLogger 控制
         } else if (evt.data instanceof Blob) {
-          // 处理Blob数据
-          // 收到Blob数据
           evt.data
             .arrayBuffer()
             .then((buffer) => {
@@ -196,9 +191,6 @@ export class XyzwLegionWarWebSocketClient {
                 packet = this.utils?.parse
                   ? this.utils.parse(buffer, "auto", true)
                   : buffer;
-                // Blob解析完成
-
-                // 处理消息体解码（ProtoMsg会自动解码）
                 if (packet instanceof Object && packet.rawData !== undefined) {
                   gameLogger.verbose(
                     "ProtoMsg Blob消息，使用rawData:",
@@ -207,7 +199,6 @@ export class XyzwLegionWarWebSocketClient {
                 } else if (packet.body && this.shouldDecodeBody(packet.body)) {
                   try {
                     if (this.utils && this.utils.bon && this.utils.bon.decode) {
-                      // 转换body数据为Uint8Array
                       const bodyBytes = this.convertToUint8Array(packet.body);
                       if (bodyBytes) {
                         const decodedBody = this.utils.bon.decode(bodyBytes);
@@ -216,7 +207,6 @@ export class XyzwLegionWarWebSocketClient {
                           packet.cmd,
                           decodedBody,
                         );
-                        // 不修改packet.body，而是创建一个新的属性存储解码后的数据
                         packet.decodedBody = decodedBody;
                       }
                     } else {
@@ -230,7 +220,6 @@ export class XyzwLegionWarWebSocketClient {
                     );
                   }
                 }
-                // 更新 ack 为服务端最新的 seq（若存在）
                 const actualPacket = packet._raw || packet;
                 const incomingSeq =
                   typeof actualPacket?.seq === "number"
@@ -242,16 +231,10 @@ export class XyzwLegionWarWebSocketClient {
                   this.ack = incomingSeq;
                 }
 
-                if (this.showMsg) {
-                  // 收到Blob消息
-                }
-
-                // 回调处理
+                this._notifyPushWaiters(packet);
                 if (this.messageListener) {
                   this.messageListener(packet);
                 }
-
-                // Promise 响应处理
                 if (this.socket === socket) this._handlePromiseResponse(packet);
               } catch (error) {
                 gameLogger.error("Blob解析失败:", error.message);
@@ -272,14 +255,10 @@ export class XyzwLegionWarWebSocketClient {
           gameLogger.verbose("收到消息:", packet);
         }
 
-        // 处理消息体解码（ProtoMsg会自动解码）
         if (packet instanceof Object && packet.rawData !== undefined) {
           gameLogger.verbose("ProtoMsg消息，使用rawData:", packet.rawData);
         } else {
-          // 处理可能存在_raw包装的情况
           const actualPacket = packet._raw || packet;
-
-          // 更新 ack 为服务端最新的 seq（若存在）
           const incomingSeq =
             typeof actualPacket.seq === "number"
               ? actualPacket.seq
@@ -293,7 +272,6 @@ export class XyzwLegionWarWebSocketClient {
           if (actualPacket.body && this.shouldDecodeBody(actualPacket.body)) {
             try {
               if (this.utils && this.utils.bon && this.utils.bon.decode) {
-                // 转换body数据为Uint8Array
                 const bodyBytes = this.convertToUint8Array(actualPacket.body);
                 if (bodyBytes) {
                   const decodedBody = this.utils.bon.decode(bodyBytes);
@@ -302,9 +280,7 @@ export class XyzwLegionWarWebSocketClient {
                     actualPacket.cmd || packet.cmd,
                     decodedBody,
                   );
-                  // 将解码后的数据存储到原始packet中
                   packet.decodedBody = decodedBody;
-                  // 如果有_raw结构，也存储到_raw中
                   if (packet._raw) {
                     packet._raw.decodedBody = decodedBody;
                   }
@@ -322,12 +298,10 @@ export class XyzwLegionWarWebSocketClient {
           }
         }
 
-        // 回调处理
+        this._notifyPushWaiters(packet);
         if (this.messageListener) {
           this.messageListener(packet);
         }
-
-        // Promise 响应处理
         if (this.socket === socket) this._handlePromiseResponse(packet);
       } catch (error) {
         gameLogger.error("消息处理失败:", error.message);
@@ -372,14 +346,11 @@ export class XyzwLegionWarWebSocketClient {
   shouldDecodeBody(body) {
     if (!body) return false;
 
-    // Uint8Array或Array格式
     if (body instanceof Uint8Array || Array.isArray(body)) {
       return true;
     }
 
-    // 对象格式的数字数组（从图片中看到的格式）
     if (typeof body === "object" && body.constructor === Object) {
-      // 检查是否是数字键的对象（例如 {"0": 8, "1": 2, ...}）
       const keys = Object.keys(body);
       return (
         keys.length > 0 &&
@@ -402,7 +373,6 @@ export class XyzwLegionWarWebSocketClient {
       return new Uint8Array(body);
     }
 
-    // 对象格式的数字数组转换为Uint8Array
     if (typeof body === "object" && body.constructor === Object) {
       const keys = Object.keys(body)
         .map((k) => Number.parseInt(k))
@@ -451,7 +421,6 @@ export class XyzwLegionWarWebSocketClient {
 
   /** 重连（防重复连接版本） */
   reconnect() {
-    // 防止重复重连
     if (this.isReconnecting) {
       wsLogger.debug("重连已在进行中，跳过此次重连请求");
       return;
@@ -459,18 +428,15 @@ export class XyzwLegionWarWebSocketClient {
 
     wsLogger.info("开始WebSocket重连...");
 
-    // 先取消旧会话的等待请求与队列，再安排新的重连。
     this.disconnect();
     this.isReconnecting = true;
 
-    // 延迟重连，避免过于频繁
     const reconnectTimer = setTimeout(() => {
       if (this.reconnectTimer !== reconnectTimer) return;
       this.reconnectTimer = null;
       try {
         this.init();
       } finally {
-        // 无论成功或失败都重置重连状态
         const resetTimer = setTimeout(() => {
           if (this.reconnectResetTimer !== resetTimer) return;
           this.reconnectResetTimer = null;
@@ -491,11 +457,53 @@ export class XyzwLegionWarWebSocketClient {
     socket?.close();
   }
 
+  /**
+   * 等待下一条指定命令的推送。
+   * 战场服务器的部分响应（如 war_getteaminforesp）以推送形式到达且不回显请求 seq，
+   * 无法用 sendWithPromise 匹配，需按命令名捕获下一条推送。
+   * @param {string} cmd 响应命令名（如 "war_getteaminforesp"）
+   * @param {number} timeoutMs 超时毫秒
+   * @returns {Promise<object>} 推送负载（rawData / decodedBody / body）
+   */
+  waitForPush(cmd, timeoutMs = 8000) {
+    return new Promise((resolve, reject) => {
+      const waiter = {
+        cmd,
+        resolve: null,
+        timer: null,
+      };
+      waiter.resolve = (payload) => {
+        clearTimeout(waiter.timer);
+        resolve(payload);
+      };
+      waiter.timer = setTimeout(() => {
+        this._pushWaiters = this._pushWaiters.filter((w) => w !== waiter);
+        reject(new Error(`推送超时: ${cmd} (${timeoutMs}ms)`));
+      }, timeoutMs);
+      this._pushWaiters.push(waiter);
+    });
+  }
+
+  /** 将解析后的包分发给按命令名等待的私有等待者 */
+  _notifyPushWaiters(packet) {
+    const cmd = packet?.cmd;
+    if (!cmd || !this._pushWaiters?.length) return;
+    const hit = this._pushWaiters.find((w) => w.cmd === cmd);
+    if (!hit) return;
+    this._pushWaiters = this._pushWaiters.filter((w) => w !== hit);
+    const body =
+      packet.rawData !== undefined
+        ? packet.rawData
+        : packet.decodedBody !== undefined
+          ? packet.decodedBody
+          : packet.body;
+    hit.resolve(body ?? packet);
+  }
+
   /** 发送消息 */
   send(cmd, params = {}, options = {}) {
     if (!this.connected) {
       wsLogger.warn(`WebSocket 未连接，消息已入队: ${cmd}`);
-      // 防止频繁重连
       if (!this.dialogStatus && !this.isReconnecting) {
         this.dialogStatus = true;
         wsLogger.info("自动触发重连...");
@@ -509,9 +517,6 @@ export class XyzwLegionWarWebSocketClient {
       }
     }
 
-    // 移除特定命令的控制台直出日志，统一用 wsLogger 控制
-
-    // 统一在入队时分配 seq，避免与 Promise 版本竞争导致重复
     const assignedSeq = options.request
       ? options.request.seq
       : cmd === "heart_beat"
@@ -543,14 +548,10 @@ export class XyzwLegionWarWebSocketClient {
       if (!this.connected || this.socket?.readyState !== WebSocket.OPEN) {
         return reject(new Error("WebSocket 连接已关闭"));
       }
-      // 为此请求生成唯一的seq值
       const requestSeq = ++this.seq;
-
-      // 设置 Promise 状态，使用seq作为键
       const request = { resolve, reject, originalCmd: cmd, seq: requestSeq };
       this.promises[requestSeq] = request;
 
-      // 超时处理
       const timer = setTimeout(() => {
         this._rejectRequest(
           request.seq,
@@ -577,7 +578,6 @@ export class XyzwLegionWarWebSocketClient {
 
   /** 设置心跳 */
   _setupHeartbeat() {
-    // 延迟3秒后开始发送第一个心跳，避免连接刚建立就发送
     const socket = this.socket;
     const heartbeatTimer = setTimeout(() => {
       if (this.heartbeatStartTimer !== heartbeatTimer) return;
@@ -593,7 +593,6 @@ export class XyzwLegionWarWebSocketClient {
     }, 3000);
     this.heartbeatStartTimer = heartbeatTimer;
 
-    // 设置定期心跳
     this.heartbeatTimer = setInterval(() => {
       if (
         this.socket === socket &&
@@ -625,19 +624,16 @@ export class XyzwLegionWarWebSocketClient {
       if (!task) return;
       const request = task.request;
       if (request && this.promises[request.seq] !== request) return;
-      // Server sequences must be contiguous: cancelled or failed unsent commands use no number.
       const wireSeq =
         task.cmd === "heart_beat" && !request ? 0 : this.wireSeq + 1;
 
       try {
-        // Reserve a server sequence only for this actual send attempt.
         const raw = this.registry.build(
           task.cmd,
           this.ack,
           wireSeq,
           task.params,
         );
-        // 发送前日志（仅标准五段）
         if (raw && raw.cmd !== "war_ping") {
           const decodedBody = this.decodeBodyForLog(raw.body);
           wsLogger.info("📤 发送报文", {
@@ -650,7 +646,6 @@ export class XyzwLegionWarWebSocketClient {
           });
         }
 
-        // 编码并发送
         const bin = this.registry.encodePacket(raw);
         if (
           this.socket !== socket ||
@@ -684,7 +679,6 @@ export class XyzwLegionWarWebSocketClient {
           }
         }
 
-        // 触发发送回调
         if (task.onSent) {
           try {
             const meta = {
@@ -700,7 +694,6 @@ export class XyzwLegionWarWebSocketClient {
           }
         }
 
-        // 可选延时
         if (task.sleep) await sleep(task.sleep);
       } catch (error) {
         if (request) this._rejectRequest(request.seq, error);
@@ -711,20 +704,17 @@ export class XyzwLegionWarWebSocketClient {
 
   /** 处理 Promise 响应 */
   _handlePromiseResponse(packet) {
-    // 有编号的旧响应不能通过命令名匹配到另一笔请求，包括未关联的 resp=0。
     const responseId = packet.resp;
     const hasSequence =
       typeof responseId === "number" ||
       (typeof responseId === "string" && /^\d+$/.test(responseId));
     if (hasSequence && !this.promises[responseId]) return;
 
-    // 优先使用resp字段进行响应匹配（新的正确方式）
     if (packet.resp !== undefined && this.promises[packet.resp]) {
       const promiseData = this.promises[packet.resp];
       clearTimeout(promiseData.timer);
       delete this.promises[packet.resp];
 
-      // 获取响应数据，优先使用 rawData（ProtoMsg 自动解码），然后 decodedBody（手动解码），最后 body
       const responseBody =
         packet.rawData !== undefined
           ? packet.rawData
@@ -744,99 +734,25 @@ export class XyzwLegionWarWebSocketClient {
       return;
     }
 
-    // 兼容旧的基于cmd名称的匹配方式（保留为向后兼容）
     const cmd =
       packet.cmd || (typeof responseId === "string" ? responseId : undefined);
     if (!cmd) return;
-    const respCmdKey = typeof cmd === "string" ? cmd.toLowerCase() : cmd;
+    const respCmdKey =
+      typeof cmd === "string" ? cmd.toLowerCase() : String(cmd);
+    const strippedCmdKey = respCmdKey.endsWith("resp")
+      ? respCmdKey.slice(0, -4)
+      : respCmdKey;
 
-    // 命令到响应的映射 - 处理响应命令与原始命令不匹配的情况
-    const responseToCommandMap = {
-      // 1:1 响应映射（优先级高）
-      fight_startpvpresp: "fight_startpvp",
-      activity_getresp: "activity_get",
-      collection_goodslistresp: "collection_goodslist",
-      collection_claimfreerewardresp: "collection_claimfreereward",
-      legion_getarearankresp: "legion_getarearank",
-      legionwar_getgoldmonthwarrankresp: "legionwar_getgoldmonthwarrank",
-      nightmare_getroleinforesp: "nightmare_getroleinfo",
-      studyresp: "study_startgame",
-      role_getroleinforesp: "role_getroleinfo",
-      hero_recruitresp: "hero_recruit",
-      friend_batchresp: "friend_batch",
-      system_claimhanguprewardresp: "system_claimhangupreward",
-      item_openboxresp: ["item_openbox", "item_batchclaimboxpointreward"],
-      bottlehelper_claimresp: "bottlehelper_claim",
-      bottlehelper_startresp: "bottlehelper_start",
-      bottlehelper_stopresp: "bottlehelper_stop",
-      legion_signinresp: "legion_signin",
-      fight_startbossresp: "fight_startboss",
-      fight_startlegionbossresp: "fight_startlegionboss",
-      fight_startareaarenaresp: "fight_startareaarena",
-      arena_startarearesp: "arena_startarea",
-      arena_getareatargetresp: "arena_getareatarget",
-      arena_getarearankresp: "arena_getarearank",
-      presetteam_saveteamresp: "presetteam_saveteam",
-      presetteam_getinforesp: "presetteam_getinfo",
-      mail_claimallattachmentresp: "mail_claimallattachment",
-      store_buyresp: "store_purchase",
-      system_getdatabundleverresp: "system_getdatabundlever",
-      tower_claimrewardresp: "tower_claimreward",
-      fight_starttowerresp: "fight_starttower",
-      evotowerinforesp: "evotower_getinfo",
-      evotower_fightresp: "evotower_fight",
-      item_openpackresp: "item_openpack",
-      // 咸王宝库
-      matchteam_getroleteaminforesp: "matchteam_getroleteaminfo",
-      bosstower_getinforesp: "bosstower_getinfo",
-      bosstower_startbossreso: "bosstower_startboss",
-      bosstower_startboxresp: "bosstower_startbox",
-      discount_getdiscountinforesp: "discount_getdiscountinfo",
-      // 升星相关响应映射
-      hero_heroupgradestarresp: "hero_heroupgradestar",
-      book_upgraderesp: "book_upgrade",
-      book_claimpointrewardresp: "book_claimpointreward",
-      // 军团信息
-      legion_getinforesp: "legion_getinfo",
-      legion_getinforresp: "legion_getinfo",
-      role_gettargetteamresp: "role_gettargetteam",
-      activity_warorderclaimresp: "activity_recyclewarorderrewardclaim",
-      bosstower_gethelprankresp: "bosstower_gethelprank",
-      // 特殊响应映射 - 有些命令有独立响应，有些用同步响应
-      task_claimdailyrewardresp: "task_claimdailyreward",
-      task_claimweekrewardresp: "task_claimweekreward",
-
-      // 同步响应映射（优先级低）
-      syncresp: ["system_mysharecallback", "task_claimdailypoint"],
-      syncrewardresp: [
-        "system_buygold",
-        "discount_claimreward",
-        "card_claimreward",
-        "artifact_lottery",
-        "genie_sweep",
-        "genie_buysweep",
-        "system_signinreward",
-        "dungeon_selecthero",
-      ],
-    };
-
-    // 获取原始命令名（支持一对一和一对多映射）
-    // 使用小写进行映射匹配，兼容服务端大小写差异
-    let originalCmds = responseToCommandMap[respCmdKey];
-    if (!originalCmds) {
-      originalCmds = [respCmdKey]; // 如果没有映射，使用响应命令本身（小写）
-    } else if (typeof originalCmds === "string") {
-      originalCmds = [originalCmds]; // 转换为数组
-    }
-
-    // 查找对应的 Promise - 遍历所有等待中的 Promise（向后兼容）
     for (const [requestId, promiseData] of Object.entries(this.promises)) {
-      // 检查 Promise 是否匹配当前响应的任一原始命令
-      if (originalCmds.includes(promiseData.originalCmd)) {
+      const origCmd = promiseData.originalCmd?.toLowerCase();
+      if (
+        origCmd === respCmdKey ||
+        origCmd === strippedCmdKey ||
+        `${origCmd}resp` === respCmdKey
+      ) {
         clearTimeout(promiseData.timer);
         delete this.promises[requestId];
 
-        // 获取响应数据，优先使用 rawData（ProtoMsg 自动解码），然后 decodedBody（手动解码），最后 body
         const responseBody =
           packet.rawData !== undefined
             ? packet.rawData
