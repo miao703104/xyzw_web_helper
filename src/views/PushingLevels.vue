@@ -1476,6 +1476,7 @@ onBeforeUnmount(() => {
   border-radius: 8px;
 }
 
+.account-card-top :deep(.n-card-content),
 .account-card-top :deep(.n-card__content) {
   display: flex;
   flex-direction: column;

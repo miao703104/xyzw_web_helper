@@ -6427,6 +6427,8 @@ const stopBatch = () => {
   border-bottom: none;
 }
 
+/* naive-ui 2.4x 内容层类名是 .n-card-content（旧版为 .n-card__content），两者都兼容 */
+.log-card :deep(.n-card-content),
 .log-card :deep(.n-card__content) {
   flex: 1;
   display: flex;
@@ -6616,6 +6618,7 @@ const stopBatch = () => {
     height: auto !important;
   }
 
+  .log-card :deep(.n-card-content),
   .log-card :deep(.n-card__content) {
     flex: none !important;
     overflow: visible !important;
