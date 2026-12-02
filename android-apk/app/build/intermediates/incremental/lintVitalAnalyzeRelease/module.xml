@@ -1,12 +1,12 @@
 <lint-module
     format="1"
-    dir="D:\ollama\xyzw_web_helper-main\android-apk\app"
+    dir="D:\AVUE\sw\xyzw_web_helper\android-apk\app"
     name=":app"
     type="APP"
     maven="xyzw-helper-apk:app:unspecified"
     agpVersion="8.5.2"
     buildFolder="build"
-    bootClassPath="D:\Android\Sdk\platforms\android-34\android.jar;D:\Android\Sdk\build-tools\34.0.0\core-lambda-stubs.jar"
+    bootClassPath="D:\android-sdk\platforms\android-34\android.jar;D:\android-sdk\build-tools\34.0.0\core-lambda-stubs.jar"
     javaSourceLevel="11"
     compileTarget="android-34"
     neverShrinking="true">

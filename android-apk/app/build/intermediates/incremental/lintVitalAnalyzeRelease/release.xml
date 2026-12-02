@@ -6,7 +6,7 @@
     mergedManifest="build\intermediates\merged_manifest\release\processReleaseMainManifest\AndroidManifest.xml"
     proguardFiles="build\intermediates\default_proguard_files\global\proguard-android.txt-8.5.2"
     partialResultsDir="build\intermediates\lint_vital_partial_results\release\lintVitalAnalyzeRelease\out"
-    desugaredMethodsFiles="C:\Users\Administrator\.gradle\caches\transforms-4\3871303805f30c778ea30e80ac54031b\transformed\D8BackportedDesugaredMethods.txt">
+    desugaredMethodsFiles="C:\Users\12151\.gradle\caches\transforms-4\3871303805f30c778ea30e80ac54031b\transformed\D8BackportedDesugaredMethods.txt">
   <buildFeatures
       namespacing="REQUIRED"/>
   <sourceProviders>
@@ -26,6 +26,6 @@
       applicationId="com.xyzw.helper"
       generatedSourceFolders="build\generated\ap_generated_sources\release\out"
       generatedResourceFolders="build\generated\res\resValues\release"
-      desugaredMethodsFiles="C:\Users\Administrator\.gradle\caches\transforms-4\3871303805f30c778ea30e80ac54031b\transformed\D8BackportedDesugaredMethods.txt">
+      desugaredMethodsFiles="C:\Users\12151\.gradle\caches\transforms-4\3871303805f30c778ea30e80ac54031b\transformed\D8BackportedDesugaredMethods.txt">
   </artifact>
 </variant>
