@@ -7,9 +7,9 @@ import useIndexedDB from "@/hooks/useIndexedDB";
 import router from "@/router";
 import { g_utils } from "@/utils/bonProtocol";
 
+import { removeMultiGameScope } from "@/utils/gameLauncher";
 import { gameLogger, tokenLogger, wsLogger } from "@/utils/logger";
 import { generateRandomSeed } from "@/utils/randomSeed";
-import { removeMultiGameScope } from "@/utils/gameLauncher";
 import {
   scheduleAuthUserRequest,
   setAuthUserRateLimiterCallback,
@@ -1677,6 +1677,7 @@ export const useTokenStore = defineStore("tokens", () => {
     // WebSocket方法
     createWebSocketConnection,
     closeWebSocketConnection,
+    closeWebSocketConnectionAsync,
     getWebSocketStatus,
     getWebSocketClient,
     sendMessage,

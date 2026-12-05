@@ -62,7 +62,7 @@ import {
 } from "@vicons/ionicons5";
 import lz4 from "lz4js";
 import { useMessage } from "naive-ui";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import useIndexedDB from "@/hooks/useIndexedDB";
 import { useTokenStore } from "@/stores/tokenStore";
@@ -133,48 +133,68 @@ function convertBinToLx(buf) {
   return e;
 }
 
+let openingGame = false;
+
 const openGame = async () => {
-  const token = tokenStore.selectedToken;
-  if (!token) {
-    message.warning("请先选择一个Token");
-    return;
-  }
-  const binData = await getArrayBuffer(token.id);
-  if (!binData) {
-    message.error("未找到该Token的BIN数据");
-    return;
-  }
-  const converted = convertBinToLx(binData);
-  const hex = Array.from(converted)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-  localStorage.setItem(`bin_data_${token.id}`, hex);
-  localStorage.setItem("current_bin_id", token.id);
-  let binList = [];
+  // 战场连接准备期间禁止重复点击，避免第二条临时主服会话与游戏互踢
+  if (openingGame) return;
+  openingGame = true;
   try {
-    binList = JSON.parse(localStorage.getItem("bin_file_list") || "[]");
-  } catch (e) {}
-  if (!binList.find((i) => i.id === token.id)) {
-    binList.push({
-      id: token.id,
-      name: token.name || "Token",
-      byteLength: binData.byteLength,
-      size: `${(binData.byteLength / 1024).toFixed(1)} KB`,
-      order: binList.length,
-    });
-    localStorage.setItem("bin_file_list", JSON.stringify(binList));
+    const token = tokenStore.selectedToken;
+    if (!token) {
+      message.warning("请先选择一个Token");
+      return;
+    }
+    const binData = await getArrayBuffer(token.id);
+    if (!binData) {
+      message.error("未找到该Token的BIN数据");
+      return;
+    }
+    const converted = convertBinToLx(binData);
+    const hex = Array.from(converted)
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    localStorage.setItem(`bin_data_${token.id}`, hex);
+    localStorage.setItem("current_bin_id", token.id);
+    let binList = [];
+    try {
+      binList = JSON.parse(localStorage.getItem("bin_file_list") || "[]");
+    } catch (e) {}
+    if (!binList.find((i) => i.id === token.id)) {
+      binList.push({
+        id: token.id,
+        name: token.name || "Token",
+        byteLength: binData.byteLength,
+        size: `${(binData.byteLength / 1024).toFixed(1)} KB`,
+        order: binList.length,
+      });
+      localStorage.setItem("bin_file_list", JSON.stringify(binList));
+    }
+    // 蟠桃战场：必须在 iframe 游戏进场【之前】完成主服临时连接并切到独立战场会话（sid2）。
+    // 原来的做法是进游戏 20s 后再建一条同账号主服连接查战场信息，这条临时会话会
+    // 把刚登录的游戏客户端顶下线，游戏侧弹出「画面已关闭」。刷新页面/切换账号
+    // 绕开了这条定时器，所以不会复现。
+    // localStorage.setItem("payload_auto", "0") 可彻底关闭自动参战。
+    if (localStorage.getItem("payload_auto") !== "0") {
+      const hint = message.info("正在准备蟠桃战场，请稍候...", { duration: 0 });
+      try {
+        // 先清掉选账号时建立的主服连接，避免被流程复用后继续与游戏会话互踢
+        await tokenStore.closeWebSocketConnectionAsync(token.id);
+        // 流程内部会在连上 sid2 战场服后主动断开主服临时连接，之后才进游戏
+        await startPayloadBattleFlow(tokenStore, token.id);
+      } catch (e) {
+        console.warn("[蟠桃] 战场连接失败:", e?.message);
+      } finally {
+        hint.destroy();
+      }
+    } else {
+      // 即便关闭自动参战，也不把同账号主服连接留在游戏外面
+      await tokenStore.closeWebSocketConnectionAsync(token.id);
+    }
+    router.push("/game");
+  } finally {
+    openingGame = false;
   }
-  // 蟠桃: 打开游戏时自动挂战场实时连接（未开放自动跳过，不影响进游戏）
-  // 延迟 20s：先让游戏完成登录/进场，避免助手临时会话与游戏登录期互踢引发"服务端异常"；
-  // localStorage.setItem("payload_auto", "0") 可彻底关闭自动参战。
-  if (localStorage.getItem("payload_auto") !== "0") {
-    setTimeout(() => {
-      startPayloadBattleFlow(tokenStore, token.id).catch((e) =>
-        console.warn("[蟠桃] 战场连接失败:", e?.message),
-      );
-    }, 20_000);
-  }
-  router.push("/game");
 };
 
 // 响应式数据
