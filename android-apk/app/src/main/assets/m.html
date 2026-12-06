@@ -878,7 +878,8 @@
                 row.data.byteLength,
               );
               state.busy = false;
-              // from=m 让游戏页显示一个「返回上号器」按钮
+              // from=m 仅作来源标识；游戏页不再显示悬浮返回按钮，
+              // 返回上号器请用系统返回键（APK WebView 可回退）或浏览器后退。
               location.href = "./index.html?from=m&bin_id=" + encodeURIComponent(id);
             })
             .catch(function (err) {

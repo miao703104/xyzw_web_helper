@@ -170,12 +170,12 @@ const openGame = async () => {
       });
       localStorage.setItem("bin_file_list", JSON.stringify(binList));
     }
-    // 蟠桃战场：必须在 iframe 游戏进场【之前】完成主服临时连接并切到独立战场会话（sid2）。
-    // 原来的做法是进游戏 20s 后再建一条同账号主服连接查战场信息，这条临时会话会
-    // 把刚登录的游戏客户端顶下线，游戏侧弹出「画面已关闭」。刷新页面/切换账号
-    // 绕开了这条定时器，所以不会复现。
-    // localStorage.setItem("payload_auto", "0") 可彻底关闭自动参战。
-    if (localStorage.getItem("payload_auto") !== "0") {
+    // 蟠桃战场自动参战默认关闭：它会额外建一条同账号主服临时连接，可能与游戏会话
+    // 互踢，导致游戏侧弹出「画面已关闭」，也会干扰 iframe 内的自动上下船脚本。
+    // 只有显式设置 localStorage.setItem("payload_auto", "1") 才启用；
+    // 启用时必须在 iframe 进场【之前】完成主服临时连接并切到独立战场会话（sid2），
+    // 流程内部会在连上 sid2 后主动断开主服临时连接。
+    if (localStorage.getItem("payload_auto") === "1") {
       const hint = message.info("正在准备蟠桃战场，请稍候...", { duration: 0 });
       try {
         // 先清掉选账号时建立的主服连接，避免被流程复用后继续与游戏会话互踢
